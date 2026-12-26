@@ -58,9 +58,9 @@ class AuthBitmapLoader(private val context: Context) : BitmapLoader {
         Thread(runnable, "music-app-cover").apply { isDaemon = true }
     }
 
-    override fun supportsMimeType(mimeType: String?): Boolean = delegate.supportsMimeType(mimeType)
+    override fun supportsMimeType(mimeType: String): Boolean = delegate.supportsMimeType(mimeType)
 
-    override fun decodeBitmap(data: ByteArray?): ListenableFuture<Bitmap> = delegate.decodeBitmap(data)
+    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> = delegate.decodeBitmap(data)
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
         val future = SettableFuture.create<Bitmap>()
