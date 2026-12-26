@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusEvent
-import androidx.compose.ui.focus.requestFocusToDpadMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,7 +61,7 @@ fun HelloScreen(isTv: Boolean) {
 
     // Put D-pad focus on the button as soon as the screen appears (TV remotes).
     LaunchedEffect(Unit) {
-        focusRequester.requestFocusToDpadMode()
+        focusRequester.requestFocus()
     }
 
     Column(
