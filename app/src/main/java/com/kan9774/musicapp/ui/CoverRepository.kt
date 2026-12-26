@@ -201,7 +201,7 @@ fun PlayerCover(
 }
 
 @Composable
-private fun CoverPlaceholder(sizeDp: Dp) {
+fun CoverPlaceholder(sizeDp: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier = Modifier
             .fillMaxSize()

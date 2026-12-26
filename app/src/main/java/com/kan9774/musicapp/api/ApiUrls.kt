@@ -61,6 +61,15 @@ object ApiUrls {
         return "${baseUrl(host, port)}$API_PREFIX/tracks?limit=$limit&offset=$offset"
     }
 
+    fun listsUrl(host: String, port: Int): String =
+        "${baseUrl(host, port)}$API_PREFIX/lists"
+
+    fun listItemsUrl(host: String, port: Int, listId: Int, limit: Int, offset: Int): String {
+        require(limit > 0) { "limit debe ser positivo" }
+        require(offset >= 0) { "offset no puede ser negativo" }
+        return "${baseUrl(host, port)}$API_PREFIX/lists/$listId/items?limit=$limit&offset=$offset"
+    }
+
     fun trackAudioUrl(config: ConnectionConfig, trackId: String): String {
         val encodedId = encodePathSegment(trackId)
         return "${config.baseUrl}$API_PREFIX/tracks/$encodedId/audio"

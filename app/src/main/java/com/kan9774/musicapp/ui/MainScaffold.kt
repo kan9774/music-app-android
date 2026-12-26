@@ -35,7 +35,15 @@ fun MainScaffold(
     onLibraryFocus: (String) -> Unit,
     onSettingsFocus: (String) -> Unit,
     onOpenPlayerFromBar: () -> Unit,
-    onPlayLibraryTrack: (Track) -> Unit
+    onPlayLibraryTrack: (Track) -> Unit,
+    detail: CollectionDetail?,
+    onCloseDetail: () -> Unit,
+    onOpenCollection: (CollectionDetail) -> Unit,
+    onPlayDetail: (
+        tracks: List<Track>,
+        selectedTrackId: String?,
+        shuffleAll: Boolean
+    ) -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -55,30 +63,41 @@ fun MainScaffold(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                when (section) {
-                    MainSection.HOME -> HomeScreen(
-                        focusRequest = focusRequest,
-                        onFocusKey = { },
-                        onOpenCollection = { }
-                    )
-
-                    MainSection.LIBRARY -> LibraryScreen(
+                if (detail != null) {
+                    DetailScreen(
                         config = config,
-                        catalog = catalog,
-                        gridState = libraryGridState,
+                        detail = detail,
                         focusRequest = focusRequest,
-                        onFocusTrack = onLibraryFocus,
-                        onPlayTrack = onPlayLibraryTrack
+                        onBack = onCloseDetail,
+                        onPlay = onPlayDetail
                     )
+                } else {
+                    when (section) {
+                        MainSection.HOME -> HomeScreen(
+                            config = config,
+                            catalog = catalog,
+                            focusRequest = focusRequest,
+                            onOpenCollection = onOpenCollection
+                        )
 
-                    MainSection.SETTINGS -> SettingsScreen(
-                        config = config,
-                        accent = accent,
-                        onAccentChange = onAccentChange,
-                        onChangeConnection = onChangeConnection,
-                        focusRequest = focusRequest,
-                        onFocusKey = onSettingsFocus
-                    )
+                        MainSection.LIBRARY -> LibraryScreen(
+                            config = config,
+                            catalog = catalog,
+                            gridState = libraryGridState,
+                            focusRequest = focusRequest,
+                            onFocusTrack = onLibraryFocus,
+                            onPlayTrack = onPlayLibraryTrack
+                        )
+
+                        MainSection.SETTINGS -> SettingsScreen(
+                            config = config,
+                            accent = accent,
+                            onAccentChange = onAccentChange,
+                            onChangeConnection = onChangeConnection,
+                            focusRequest = focusRequest,
+                            onFocusKey = onSettingsFocus
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))

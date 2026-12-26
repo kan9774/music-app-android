@@ -33,6 +33,7 @@ import com.kan9774.musicapp.ui.AppError
 import com.kan9774.musicapp.ui.AppOnAccent
 import com.kan9774.musicapp.ui.AppSurface
 import com.kan9774.musicapp.ui.AppText
+import com.kan9774.musicapp.ui.CollectionDetail
 import com.kan9774.musicapp.ui.ConnectionScreen
 import com.kan9774.musicapp.ui.FocusRequest
 import com.kan9774.musicapp.ui.FocusTarget
@@ -129,6 +130,8 @@ fun MusicAppRoot(playback: PlaybackSession) {
     var focusNonce by remember { mutableStateOf(0) }
     var focusRequest by remember { mutableStateOf<FocusRequest?>(null) }
     var playerReturnTarget by remember { mutableStateOf<FocusTarget>(FocusTarget.Menu(MainSection.HOME)) }
+    var detail by remember(connection) { mutableStateOf<CollectionDetail?>(null) }
+    var lastHomeKey by remember { mutableStateOf<String?>(null) }
 
     val catalog = remember(connection) { connection?.let { CatalogState(it) } }
     val libraryGridState = remember(connection) { LazyGridState() }
@@ -196,9 +199,17 @@ fun MusicAppRoot(playback: PlaybackSession) {
             else -> {
                 val state = catalog
                 if (state != null) {
-                    BackHandler(enabled = section != MainSection.HOME) {
-                        section = MainSection.HOME
-                        requestFocus(FocusTarget.Home(homeFocusKey))
+                    BackHandler(enabled = detail != null || section != MainSection.HOME) {
+                        when {
+                            detail != null -> {
+                                detail = null
+                                requestFocus(FocusTarget.Home(lastHomeKey))
+                            }
+                            section != MainSection.HOME -> {
+                                section = MainSection.HOME
+                                requestFocus(FocusTarget.Home(homeFocusKey))
+                            }
+                        }
                     }
 
                     MainScaffold(
@@ -234,6 +245,27 @@ fun MusicAppRoot(playback: PlaybackSession) {
                                 hasMore = false
                             )
                             playerReturnTarget = FocusTarget.Library(track.id)
+                            showPlayer = true
+                            requestFocus(FocusTarget.Player("play"))
+                        },
+                        detail = detail,
+                        onCloseDetail = {
+                            detail = null
+                            requestFocus(FocusTarget.Home(lastHomeKey))
+                        },
+                        onOpenCollection = { opened ->
+                            lastHomeKey = opened.key
+                            detail = opened
+                            requestFocus(FocusTarget.Detail(opened.key))
+                        },
+                        onPlayDetail = { tracks, selectedTrackId, shuffleAll ->
+                            playback.playCollection(
+                                config = current,
+                                tracks = tracks,
+                                selectedTrackId = selectedTrackId,
+                                shuffleAll = shuffleAll
+                            )
+                            playerReturnTarget = FocusTarget.Detail(lastHomeKey)
                             showPlayer = true
                             requestFocus(FocusTarget.Player("play"))
                         }

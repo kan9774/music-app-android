@@ -43,7 +43,7 @@ fun LibraryScreen(
     onPlayTrack: (Track) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    val requesters = remember { HashMap<String, FocusRequester>() }
     val retryFocus = remember { FocusRequester() }
 
     LaunchedEffect(focusRequest) {
@@ -178,45 +178,11 @@ private fun LibraryTrackRow(
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
-    TvFocusCard(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp),
-        shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(horizontal = 7.dp),
+    TrackRow(
+        config = config,
+        track = track,
         focusRequester = focusRequester,
-        onFocused = onFocused
-    ) { focused ->
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            TrackCover(
-                track = track,
-                config = config,
-                sizeDp = 42.dp,
-                pixelSize = ApiUrls.LIST_COVER_SIZE,
-                cornerRadius = 8.dp
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.displayTitle,
-                    color = AppText,
-                    fontSize = 15.sp,
-                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = track.displayArtist,
-                    color = AppTextSecondary,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
+        onFocused = onFocused,
+        onClick = onClick
+    )
 }

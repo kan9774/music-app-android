@@ -32,6 +32,7 @@ import kotlinx.coroutines.withContext
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import kotlin.random.Random
 
 data class PlaybackUiState(
     val connected: Boolean = false,
@@ -165,6 +166,56 @@ class PlaybackSession(private val appContext: Context) {
                 ctrl.prepare()
                 refresh()
                 if (hasMore) loadRemainingPages(config, nextOffset, generation)
+            }
+        }
+
+        if (controller == null) {
+            pendingAction = action
+            connect()
+        } else {
+            action()
+        }
+    }
+
+    /**
+     * Reproduce un grupo (lista, álbum o género) reemplazando la cola por completo:
+     * la cola resultante contiene solo los temas del grupo. Con [shuffleAll] elige
+     * un inicio al azar; si el modo aleatorio ya estaba activo, empieza por el tema
+     * elegido y mezcla el resto, como en iOS.
+     */
+    fun playCollection(
+        config: ConnectionConfig,
+        tracks: List<Track>,
+        selectedTrackId: String?,
+        shuffleAll: Boolean = false,
+        random: Random = Random.Default
+    ) {
+        if (tracks.isEmpty()) return
+        val shuffleActive = shuffleAll || (controller?.shuffleModeEnabled ?: state.shuffleEnabled)
+        val plan = when {
+            shuffleAll -> QueueLogic.planShuffledGroup(tracks, random)
+            shuffleActive && selectedTrackId != null ->
+                QueueLogic.planShuffledGroupFrom(tracks, selectedTrackId, random)
+            shuffleActive -> QueueLogic.planShuffledGroup(tracks, random)
+            selectedTrackId != null -> QueueLogic.planForGroup(tracks, selectedTrackId)
+            else -> QueueLogic.planForGroup(tracks, tracks.first().id)
+        } ?: return
+        val generation = ++queueGeneration
+        pendingAction = null
+
+        val action = {
+            val ctrl = controller
+            if (ctrl != null && generation == queueGeneration) {
+                lastError = null
+                ctrl.shuffleModeEnabled = shuffleActive
+                ctrl.setMediaItems(
+                    plan.tracks.map { mediaItem(config, it) },
+                    plan.startIndex,
+                    0L
+                )
+                ctrl.setPlayWhenReady(true)
+                ctrl.prepare()
+                refresh()
             }
         }
 

@@ -1,6 +1,7 @@
 package com.kan9774.musicapp.playback
 
 import com.kan9774.musicapp.api.Track
+import kotlin.random.Random
 
 /** Modo de repetición de la cola: no repetir, repetir todo o repetir uno. */
 enum class RepeatMode {
@@ -50,6 +51,38 @@ object QueueLogic {
         val start = distinct.indexOfFirst { it.id == selectedTrackId }
         if (start < 0) return null
         return QueuePlan(tracks = distinct, startIndex = start)
+    }
+
+    /** Cola de un grupo (lista, álbum o género): solo esos temas, en su orden. */
+    fun planForGroup(tracks: List<Track>, selectedTrackId: String): QueuePlan? {
+        val distinct = distinctById(tracks)
+        val start = distinct.indexOfFirst { it.id == selectedTrackId }
+        if (start < 0) return null
+        return QueuePlan(tracks = distinct, startIndex = start)
+    }
+
+    /** Aleatorio de un grupo: elige un tema al azar como actual y mezcla el resto. */
+    fun planShuffledGroup(
+        tracks: List<Track>,
+        random: Random = Random.Default
+    ): QueuePlan? {
+        val distinct = distinctById(tracks)
+        if (distinct.isEmpty()) return null
+        val current = distinct[random.nextInt(distinct.size)]
+        val rest = distinct.filter { it.id != current.id }.shuffled(random)
+        return QueuePlan(tracks = listOf(current) + rest, startIndex = 0)
+    }
+
+    /** Empieza por [selectedTrackId] y mezcla solo el resto del grupo. */
+    fun planShuffledGroupFrom(
+        tracks: List<Track>,
+        selectedTrackId: String,
+        random: Random = Random.Default
+    ): QueuePlan? {
+        val distinct = distinctById(tracks)
+        val current = distinct.firstOrNull { it.id == selectedTrackId } ?: return null
+        val rest = distinct.filter { it.id != current.id }.shuffled(random)
+        return QueuePlan(tracks = listOf(current) + rest, startIndex = 0)
     }
 
     /** Devuelve solo los temas nuevos que faltan al final de [existing]. */

@@ -1,10 +1,26 @@
 package com.kan9774.musicapp.ui
 
+import com.kan9774.musicapp.api.Track
+
 enum class MainSection(val label: String, val icon: TvIcon) {
     HOME("Inicio", TvIcon.HOME),
     LIBRARY("Biblioteca", TvIcon.LIBRARY),
     SETTINGS("Ajustes", TvIcon.SETTINGS)
 }
+
+enum class HomeRowKind(val title: String) {
+    LISTS("Listas"),
+    ALBUMS("Álbumes"),
+    GENRES("Géneros")
+}
+
+/** Grupo que se muestra en una tarjeta de Inicio y en su pantalla de detalle. */
+data class CollectionDetail(
+    val key: String,
+    val title: String,
+    val kind: HomeRowKind,
+    val tracks: List<Track>
+)
 
 /** Destinos de foco que el Scaffold principal puede pedir al navegar o volver. */
 sealed interface FocusTarget {

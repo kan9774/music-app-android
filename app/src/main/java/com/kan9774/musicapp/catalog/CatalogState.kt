@@ -12,8 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Estado observable de la biblioteca cargada del servidor. Lee todo paginado
- * igual que la app iOS y arma álbumes/géneros localmente.
+ * Estado observable de la biblioteca cargada del servidor. Lee los temas
+ * paginados y las listas con sus ítems en orden, igual que `SyncManager.fullSync`
+ * de iOS. Los álbumes y géneros se derivan localmente con [CatalogGrouping].
  */
 class CatalogState(
     private val config: ConnectionConfig,
@@ -21,20 +22,26 @@ class CatalogState(
 ) {
     var tracks by mutableStateOf<List<Track>>(emptyList())
         private set
-    var loading by mutableStateOf(false)
+    var lists by mutableStateOf<List<CatalogList>>(emptyList())
+        private set
+    var loading by mutableStateOf(true)
         private set
     var loaded by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
         private set
 
+    private var inFlight = false
+
     suspend fun refresh() {
-        if (loading) return
+        if (inFlight) return
+        inFlight = true
         loading = true
         error = null
         try {
-            val allTracks = withContext(Dispatchers.IO) { fetchAllTracks() }
-            tracks = allTracks
+            val snapshot = withContext(Dispatchers.IO) { fetchCatalog() }
+            tracks = snapshot.tracks
+            lists = snapshot.lists
             loaded = true
         } catch (e: CancellationException) {
             throw e
@@ -43,8 +50,26 @@ class CatalogState(
         } catch (_: Exception) {
             error = "No se pudo cargar la biblioteca. Verificá la conexión con la PC."
         } finally {
+            inFlight = false
             loading = false
         }
+    }
+
+    private data class Snapshot(val tracks: List<Track>, val lists: List<CatalogList>)
+
+    private fun fetchCatalog(): Snapshot {
+        val allTracks = fetchAllTracks()
+        val listsResponse = client.fetchLists()
+        val tracksById = allTracks.associateBy { it.id }
+        val resolvedLists = listsResponse.items.map { userList ->
+            val orderedIds = fetchAllListTrackIds(userList.id)
+            CatalogList(
+                id = userList.id,
+                title = userList.displayName,
+                tracks = orderedIds.mapNotNull { tracksById[it] }
+            )
+        }
+        return Snapshot(allTracks, resolvedLists)
     }
 
     private fun fetchAllTracks(): List<Track> {
@@ -52,7 +77,7 @@ class CatalogState(
         val seen = HashSet<String>()
         var offset = 0
         while (true) {
-            val page = client.fetchTracks(limit = PAGE_SIZE, offset = offset)
+            val page = client.fetchTracks(limit = TRACKS_PAGE_SIZE, offset = offset)
             for (track in page.items) {
                 if (seen.add(track.id)) result.add(track)
             }
@@ -64,7 +89,29 @@ class CatalogState(
         return result
     }
 
+    private fun fetchAllListTrackIds(listId: Int): List<String> {
+        val result = ArrayList<String>()
+        val seen = HashSet<String>()
+        var offset = 0
+        while (true) {
+            val page = client.fetchListItems(
+                listId = listId,
+                limit = LIST_ITEMS_PAGE_SIZE,
+                offset = offset
+            )
+            for (item in page.items) {
+                if (seen.add(item.track.id)) result.add(item.track.id)
+            }
+            if (!page.hasMore || page.items.isEmpty()) break
+            val next = page.nextOffset ?: (page.offset + page.items.size)
+            if (next <= offset) break
+            offset = next
+        }
+        return result
+    }
+
     private companion object {
-        const val PAGE_SIZE = 200
+        const val TRACKS_PAGE_SIZE = 200
+        const val LIST_ITEMS_PAGE_SIZE = 500
     }
 }

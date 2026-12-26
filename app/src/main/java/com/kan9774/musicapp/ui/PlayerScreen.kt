@@ -75,7 +75,7 @@ fun PlayerScreen(
     val context = LocalContext.current
     val trackId = state.currentTrackId
 
-    val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    val requesters = remember { HashMap<String, FocusRequester>() }
     fun requesterFor(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
     val playFocus = requesterFor("play")
     val backFocus = requesterFor("back")

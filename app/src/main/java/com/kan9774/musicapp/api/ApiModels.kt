@@ -30,14 +30,50 @@ data class Track(
     val artist: String?,
     val album: String? = null,
     val durationSeconds: Double? = null,
-    val hasCover: Boolean? = null
+    val hasCover: Boolean? = null,
+    val genre: String? = null,
+    val trackNumber: Int? = null
 ) {
     val displayTitle: String
         get() = title.trim().ifEmpty { "Sin título" }
 
     val displayArtist: String
         get() = artist?.trim().orEmpty().ifEmpty { "Artista desconocido" }
+
+    val displayAlbum: String
+        get() = album?.trim().orEmpty().ifEmpty { "Sin álbum" }
 }
+
+data class UserList(
+    val id: Int,
+    val name: String,
+    val trackCount: Int,
+    val revision: Int? = null
+) {
+    val displayName: String
+        get() = name.trim().ifEmpty { "Lista sin nombre" }
+}
+
+data class ListsResponse(
+    val items: List<UserList>,
+    val total: Int?,
+    val libraryRevision: Int?
+)
+
+data class ListItem(
+    val position: Int,
+    val available: Boolean?,
+    val track: Track
+)
+
+data class ListItemsPage(
+    val items: List<ListItem>,
+    val limit: Int,
+    val offset: Int,
+    val total: Int,
+    val nextOffset: Int?,
+    val hasMore: Boolean
+)
 
 data class TracksPage(
     val items: List<Track>,
@@ -128,7 +164,74 @@ object ApiParser {
             artist = optString(obj, "artist"),
             album = optString(obj, "album"),
             durationSeconds = optDouble(obj, "duration_seconds"),
-            hasCover = optBoolean(obj, "has_cover")
+            hasCover = optBoolean(obj, "has_cover"),
+            genre = optString(obj, "genre"),
+            trackNumber = optInt(obj, "track_number")
+        )
+    }
+
+    fun parseLists(body: String): ListsResponse {
+        val json = parseObject(body)
+        val itemsArray = json.optJSONArray("items")
+            ?: throw ApiParseException("Falta el arreglo 'items'.")
+        val items = ArrayList<UserList>(itemsArray.length())
+        for (i in 0 until itemsArray.length()) {
+            val item = itemsArray.optJSONObject(i)
+                ?: throw ApiParseException("La lista $i no es un objeto.")
+            items.add(parseUserList(item))
+        }
+        return ListsResponse(
+            items = items,
+            total = optInt(json, "total"),
+            libraryRevision = optInt(json, "library_revision")
+        )
+    }
+
+    fun parseListItemsPage(body: String): ListItemsPage {
+        val json = parseObject(body)
+        val itemsArray = json.optJSONArray("items")
+            ?: throw ApiParseException("Falta el arreglo 'items'.")
+        val items = ArrayList<ListItem>(itemsArray.length())
+        for (i in 0 until itemsArray.length()) {
+            val item = itemsArray.optJSONObject(i)
+                ?: throw ApiParseException("El ítem $i no es un objeto.")
+            val track = item.optJSONObject("track")
+                ?: throw ApiParseException("El ítem $i no tiene 'track'.")
+            items.add(
+                ListItem(
+                    position = optInt(item, "position") ?: i,
+                    available = optBoolean(item, "available"),
+                    track = parseTrack(track)
+                )
+            )
+        }
+        val page = json.optJSONObject("page")
+            ?: throw ApiParseException("Falta el objeto 'page'.")
+        val limit = optInt(page, "limit") ?: throw ApiParseException("Falta 'page.limit'.")
+        val offset = optInt(page, "offset") ?: throw ApiParseException("Falta 'page.offset'.")
+        val total = optInt(page, "total") ?: throw ApiParseException("Falta 'page.total'.")
+        val hasMore = optBoolean(page, "has_more")
+            ?: throw ApiParseException("Falta 'page.has_more'.")
+        return ListItemsPage(
+            items = items,
+            limit = limit,
+            offset = offset,
+            total = total,
+            nextOffset = optInt(page, "next_offset"),
+            hasMore = hasMore
+        )
+    }
+
+    private fun parseUserList(obj: JSONObject): UserList {
+        val id = optInt(obj, "id") ?: throw ApiParseException("La lista no tiene 'id'.")
+        val name = optString(obj, "name") ?: throw ApiParseException("La lista no tiene 'name'.")
+        val trackCount = optInt(obj, "track_count")
+            ?: throw ApiParseException("La lista no tiene 'track_count'.")
+        return UserList(
+            id = id,
+            name = name,
+            trackCount = trackCount,
+            revision = optInt(obj, "revision")
         )
     }
 

@@ -54,6 +54,36 @@ class LocalApiClient(private val config: ConnectionConfig) {
         }
     }
 
+    fun fetchLists(): ListsResponse {
+        val result = get(
+            ApiUrls.listsUrl(config.host, config.port),
+            authenticated = true
+        )
+        if (result.code != 200) {
+            throw ApiFailure.fromHttpStatus(result.code, result.body)
+        }
+        return try {
+            ApiParser.parseLists(result.body)
+        } catch (e: ApiParseException) {
+            throw ApiFailure.fromParseError(200, e)
+        }
+    }
+
+    fun fetchListItems(listId: Int, limit: Int, offset: Int): ListItemsPage {
+        val result = get(
+            ApiUrls.listItemsUrl(config.host, config.port, listId, limit, offset),
+            authenticated = true
+        )
+        if (result.code != 200) {
+            throw ApiFailure.fromHttpStatus(result.code, result.body)
+        }
+        return try {
+            ApiParser.parseListItemsPage(result.body)
+        } catch (e: ApiParseException) {
+            throw ApiFailure.fromParseError(200, e)
+        }
+    }
+
     private data class HttpResult(val code: Int, val body: String)
 
     private fun get(url: String, authenticated: Boolean): HttpResult {
