@@ -1,38 +1,51 @@
 package com.kan9774.musicapp.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.os.Handler
+import android.os.Looper
 import com.kan9774.musicapp.api.ApiFailure
 import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.LocalApiClient
+import com.kan9774.musicapp.connect.ConnectionHttpServer
+import com.kan9774.musicapp.connect.LocalLan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,6 +65,55 @@ fun ConnectionScreen(
     var showToken by remember { mutableStateOf(false) }
     var connecting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val latestOnConnected by rememberUpdatedState(onConnected)
+    var connectUrl by remember { mutableStateOf<String?>(null) }
+    var serverNotice by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        var serverPort = 0
+        val ip = LocalLan.localIpv4Address()
+        val server = if (ip == null) {
+            serverNotice = "No se encontró una red local. Podés cargar la conexión manualmente."
+            null
+        } else {
+            ConnectionHttpServer(
+                bindAddress = ip,
+                verify = { config ->
+                    try {
+                        LocalApiClient(config).verifyConnection()
+                        null
+                    } catch (e: ApiFailure) {
+                        e.message
+                    } catch (_: Exception) {
+                        ApiFailure.unreachable().message
+                    }
+                },
+                onConnected = { config ->
+                    mainHandler.post { latestOnConnected(config) }
+                },
+                onCodeChanged = { newCode ->
+                    mainHandler.post {
+                        connectUrl = ConnectionHttpServer.connectUrl(ip.hostAddress.orEmpty(), serverPort, newCode)
+                    }
+                }
+            )
+        }
+        if (server != null) {
+            try {
+                server.start()
+                serverPort = server.localPort
+                connectUrl = ConnectionHttpServer.connectUrl(ip.hostAddress.orEmpty(), serverPort, server.code)
+            } catch (_: Exception) {
+                serverNotice = "No se pudo abrir el servidor para el celular en esta red."
+                server.stop()
+            }
+        }
+        onDispose {
+            server?.stop()
+        }
+    }
 
     val addressFocus = remember { FocusRequester() }
     val portFocus = remember { FocusRequester() }
@@ -125,10 +187,16 @@ fun ConnectionScreen(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Music-App usa el servidor de música de tu PC en la red local. Ingresá la dirección, el puerto y el token que muestra la PC.",
+                text = "Music-App usa el servidor de música de tu PC en la red local. Escaneá el QR con el celular para cargar dirección, puerto y token desde ahí, o ingresalos manualmente acá abajo.",
                 color = MutedText,
                 fontSize = 18.sp
             )
+
+            connectUrl?.let { url ->
+                ConnectionQrBlock(url = url)
+            } ?: serverNotice?.let { notice ->
+                Text(text = notice, color = MutedText, fontSize = 16.sp)
+            }
 
             TvTextField(
                 value = host,
@@ -200,5 +268,66 @@ fun ConnectionScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ConnectionQrBlock(url: String) {
+    var bitmap by remember(url) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(url) {
+        bitmap = withContext(Dispatchers.Default) {
+            QrCodeRenderer.render(url, sizePx = 640)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(14.dp))
+            .background(Color(0xFF151515), RoundedCornerShape(14.dp))
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Cargar desde el celular",
+            color = Color.White,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        bitmap?.let { image ->
+            Image(
+                bitmap = image,
+                contentDescription = "Código QR para cargar la conexión desde el celular",
+                modifier = Modifier
+                    .size(260.dp)
+                    .background(Color.White, RoundedCornerShape(8.dp))
+                    .padding(6.dp),
+                contentScale = ContentScale.Fit
+            )
+        }
+        Text(
+            text = "O abrí esta dirección en el celular:",
+            color = MutedText,
+            fontSize = 15.sp
+        )
+        Text(
+            text = url,
+            color = Color.White,
+            fontSize = 17.sp,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = "El código del QR sirve para un solo uso desde la red local.",
+            color = MutedText,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = "Carga manual",
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 4.dp)
+        )
     }
 }
