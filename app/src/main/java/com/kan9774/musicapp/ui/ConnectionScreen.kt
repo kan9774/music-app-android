@@ -175,8 +175,8 @@ fun ConnectionScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NearBlack)
-            .padding(horizontal = 32.dp, vertical = 22.dp)
+            .background(AppBackground)
+            .padding(horizontal = SIDE_MARGIN_DP.dp, vertical = VERTICAL_MARGIN_DP.dp)
     ) {
         Column(
             modifier = Modifier
@@ -188,14 +188,14 @@ fun ConnectionScreen(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "Conectar con la PC",
-                    color = Color.White,
-                    fontSize = 32.sp,
+                    color = AppText,
+                    fontSize = 28.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "Escaneá el QR con el celular para cargar dirección, puerto y token, o ingresalos manualmente a la derecha.",
-                    color = MutedText,
-                    fontSize = 16.sp
+                    color = AppTextSecondary,
+                    fontSize = 14.sp
                 )
             }
 
@@ -210,44 +210,44 @@ fun ConnectionScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(14.dp))
-                        .background(Color(0xFF151515), RoundedCornerShape(14.dp))
-                        .padding(16.dp),
+                        .border(1.dp, AppLine, RoundedCornerShape(14.dp))
+                        .background(AppSurface, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = "Cargar desde el celular",
-                        color = Color.White,
-                        fontSize = 22.sp,
+                        color = AppText,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     val url = connectUrl
                     val notice = serverNotice
                     if (url != null) {
-                        QrImage(url = url, sizeDp = 200)
+                        QrImage(url = url, sizeDp = 180)
                         Text(
                             text = "O abrí esta dirección en el celular:",
-                            color = MutedText,
-                            fontSize = 14.sp
+                            color = AppTextSecondary,
+                            fontSize = 12.sp
                         )
                         Text(
                             text = url,
-                            color = Color.White,
-                            fontSize = 15.sp,
+                            color = AppText,
+                            fontSize = 13.sp,
                             textAlign = TextAlign.Center
                         )
                         Text(
                             text = "El código del QR sirve para un solo uso desde la red local.",
-                            color = MutedText,
-                            fontSize = 13.sp,
+                            color = AppTextSecondary,
+                            fontSize = 11.sp,
                             textAlign = TextAlign.Center
                         )
                     } else {
                         Text(
                             text = notice ?: "Abriendo el servidor para el celular…",
-                            color = MutedText,
-                            fontSize = 16.sp,
+                            color = AppTextSecondary,
+                            fontSize = 15.sp,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = 24.dp)
                         )
@@ -259,16 +259,16 @@ fun ConnectionScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(14.dp))
-                        .background(Color(0xFF151515), RoundedCornerShape(14.dp))
+                        .border(1.dp, AppLine, RoundedCornerShape(14.dp))
+                        .background(AppSurface, RoundedCornerShape(14.dp))
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "Carga manual",
-                        color = Color.White,
-                        fontSize = 22.sp,
+                        color = AppText,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold
                     )
 

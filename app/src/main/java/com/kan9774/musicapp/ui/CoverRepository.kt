@@ -132,7 +132,7 @@ fun TrackCover(
         modifier = modifier
             .size(sizeDp)
             .clip(shape)
-            .background(Color(0xFF242424)),
+            .background(AppSurface),
         contentAlignment = Alignment.Center
     ) {
         val image by produceState<ImageBitmap?>(
@@ -171,8 +171,8 @@ fun PlayerCover(
     Box(
         modifier = modifier
             .size(sizeDp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF242424)),
+            .clip(RoundedCornerShape(12.dp))
+            .background(AppSurface),
         contentAlignment = Alignment.Center
     ) {
         if (trackId == null) {
@@ -205,18 +205,13 @@ private fun CoverPlaceholder(sizeDp: Dp) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF2C2C2C), Color(0xFF171717))
-                )
-            ),
+            .background(AppSurface),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = "♪",
-            color = Color(0xFF8A8A8A),
-            fontSize = (sizeDp.value * 0.42f).coerceIn(18f, 96f).sp,
-            fontWeight = FontWeight.Bold
+        TvIconView(
+            icon = TvIcon.MUSIC,
+            tint = AppTextSecondary.copy(alpha = 0.7f),
+            modifier = Modifier.size((sizeDp * 0.42f).coerceIn(14.dp, 96.dp))
         )
     }
 }

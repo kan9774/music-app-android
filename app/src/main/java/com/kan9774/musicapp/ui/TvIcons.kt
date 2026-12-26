@@ -1,0 +1,209 @@
+package com.kan9774.musicapp.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.cos
+import kotlin.math.sin
+
+enum class TvIcon {
+    HOME,
+    LIBRARY,
+    SETTINGS,
+    PLAY,
+    PAUSE,
+    NEXT,
+    PREVIOUS,
+    SHUFFLE,
+    REPEAT,
+    BACK,
+    MUSIC
+}
+
+/** Íconos vectoriales mínimos dibujados con Canvas, sin dependencias extra. */
+@Composable
+fun TvIconView(icon: TvIcon, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        drawIcon(icon, tint)
+    }
+}
+
+private fun DrawScope.drawIcon(icon: TvIcon, tint: Color) {
+    val w = size.width
+    val h = size.height
+    val s = minOf(w, h)
+    val stroke = s * 0.085f
+    val line = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    fun pt(x: Float, y: Float) = Offset(x * w, y * h)
+
+    when (icon) {
+        TvIcon.HOME -> {
+            val roof = Path().apply {
+                moveTo(0.12f * w, 0.48f * h)
+                lineTo(0.5f * w, 0.14f * h)
+                lineTo(0.88f * w, 0.48f * h)
+            }
+            drawPath(roof, tint, style = line)
+            val body = Path().apply {
+                moveTo(0.22f * w, 0.44f * h)
+                lineTo(0.22f * w, 0.86f * h)
+                lineTo(0.42f * w, 0.86f * h)
+                lineTo(0.42f * w, 0.62f * h)
+                lineTo(0.58f * w, 0.62f * h)
+                lineTo(0.58f * w, 0.86f * h)
+                lineTo(0.78f * w, 0.86f * h)
+                lineTo(0.78f * w, 0.44f * h)
+            }
+            drawPath(body, tint, style = line)
+        }
+
+        TvIcon.LIBRARY -> {
+            drawLine(tint, pt(0.26f, 0.2f), pt(0.26f, 0.86f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.5f, 0.32f), pt(0.5f, 0.86f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.72f, 0.16f), pt(0.8f, 0.84f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.18f, 0.86f), pt(0.86f, 0.86f), stroke, StrokeCap.Round)
+        }
+
+        TvIcon.SETTINGS -> {
+            drawCircle(tint, radius = s * 0.2f, center = Offset(w / 2, h / 2), style = line)
+            for (i in 0 until 8) {
+                val angle = Math.toRadians((i * 45).toDouble())
+                val c = cos(angle).toFloat()
+                val sn = sin(angle).toFloat()
+                drawLine(
+                    tint,
+                    Offset(w / 2 + c * s * 0.32f, h / 2 + sn * s * 0.32f),
+                    Offset(w / 2 + c * s * 0.44f, h / 2 + sn * s * 0.44f),
+                    stroke,
+                    StrokeCap.Round
+                )
+            }
+        }
+
+        TvIcon.PLAY -> {
+            val path = Path().apply {
+                moveTo(0.3f * w, 0.17f * h)
+                lineTo(0.84f * w, 0.5f * h)
+                lineTo(0.3f * w, 0.83f * h)
+                close()
+            }
+            drawPath(path, tint)
+        }
+
+        TvIcon.PAUSE -> {
+            drawRoundRect(
+                tint,
+                topLeft = pt(0.24f, 0.17f),
+                size = Size(0.19f * w, 0.66f * h),
+                cornerRadius = CornerRadius(s * 0.04f, s * 0.04f)
+            )
+            drawRoundRect(
+                tint,
+                topLeft = pt(0.57f, 0.17f),
+                size = Size(0.19f * w, 0.66f * h),
+                cornerRadius = CornerRadius(s * 0.04f, s * 0.04f)
+            )
+        }
+
+        TvIcon.NEXT -> {
+            val path = Path().apply {
+                moveTo(0.22f * w, 0.19f * h)
+                lineTo(0.7f * w, 0.5f * h)
+                lineTo(0.22f * w, 0.81f * h)
+                close()
+            }
+            drawPath(path, tint)
+            drawLine(tint, pt(0.8f, 0.2f), pt(0.8f, 0.8f), stroke, StrokeCap.Round)
+        }
+
+        TvIcon.PREVIOUS -> {
+            val path = Path().apply {
+                moveTo(0.78f * w, 0.19f * h)
+                lineTo(0.3f * w, 0.5f * h)
+                lineTo(0.78f * w, 0.81f * h)
+                close()
+            }
+            drawPath(path, tint)
+            drawLine(tint, pt(0.2f, 0.2f), pt(0.2f, 0.8f), stroke, StrokeCap.Round)
+        }
+
+        TvIcon.SHUFFLE -> {
+            val upper = Path().apply {
+                moveTo(0.14f * w, 0.3f * h)
+                lineTo(0.34f * w, 0.3f * h)
+                lineTo(0.66f * w, 0.7f * h)
+                lineTo(0.86f * w, 0.7f * h)
+            }
+            val lower = Path().apply {
+                moveTo(0.14f * w, 0.7f * h)
+                lineTo(0.34f * w, 0.7f * h)
+                lineTo(0.66f * w, 0.3f * h)
+                lineTo(0.86f * w, 0.3f * h)
+            }
+            drawPath(upper, tint, style = line)
+            drawPath(lower, tint, style = line)
+            val arrow = Path().apply {
+                moveTo(0.72f * w, 0.16f * h)
+                lineTo(0.88f * w, 0.3f * h)
+                lineTo(0.72f * w, 0.44f * h)
+            }
+            drawPath(arrow, tint, style = line)
+            val arrow2 = Path().apply {
+                moveTo(0.72f * w, 0.56f * h)
+                lineTo(0.88f * w, 0.7f * h)
+                lineTo(0.72f * w, 0.84f * h)
+            }
+            drawPath(arrow2, tint, style = line)
+        }
+
+        TvIcon.REPEAT -> {
+            val top = Path().apply {
+                moveTo(0.22f * w, 0.36f * h)
+                lineTo(0.74f * w, 0.36f * h)
+            }
+            val bottom = Path().apply {
+                moveTo(0.78f * w, 0.64f * h)
+                lineTo(0.26f * w, 0.64f * h)
+            }
+            drawPath(top, tint, style = line)
+            drawPath(bottom, tint, style = line)
+            drawLine(tint, pt(0.22f, 0.36f), pt(0.22f, 0.2f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.22f, 0.36f), pt(0.38f, 0.36f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.78f, 0.64f), pt(0.78f, 0.8f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.78f, 0.64f), pt(0.62f, 0.64f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.3f, 0.24f), pt(0.74f, 0.24f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.3f, 0.76f), pt(0.74f, 0.76f), stroke, StrokeCap.Round)
+        }
+
+        TvIcon.BACK -> {
+            val path = Path().apply {
+                moveTo(0.22f * w, 0.5f * h)
+                lineTo(0.82f * w, 0.5f * h)
+            }
+            drawPath(path, tint, style = line)
+            val arrow = Path().apply {
+                moveTo(0.46f * w, 0.22f * h)
+                lineTo(0.18f * w, 0.5f * h)
+                lineTo(0.46f * w, 0.78f * h)
+            }
+            drawPath(arrow, tint, style = line)
+        }
+
+        TvIcon.MUSIC -> {
+            drawLine(tint, pt(0.38f, 0.72f), pt(0.38f, 0.2f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.74f, 0.64f), pt(0.74f, 0.14f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.38f, 0.2f), pt(0.74f, 0.14f), stroke, StrokeCap.Round)
+            drawCircle(tint, radius = s * 0.13f, center = pt(0.27f, 0.74f), style = line)
+            drawCircle(tint, radius = s * 0.13f, center = pt(0.63f, 0.66f), style = line)
+        }
+    }
+}
