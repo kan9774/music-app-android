@@ -255,7 +255,7 @@ class ConnectionHttpServerTest {
                 t.server.localPort,
                 "POST",
                 "/c/CODIGO12/submit",
-                form("http://mal/", "8787", "token-inventado")
+                form("192.0.2.10:8787", "8787", "token-inventado")
             )
             assertEquals(400, badHost.status)
             assertTrue(badHost.body.contains("Dirección inválida"))
