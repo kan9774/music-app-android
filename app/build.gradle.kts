@@ -16,6 +16,8 @@ val ciKeystoreFile: File? = System.getenv("ANDROID_KEYSTORE_FILE")
 android {
     namespace = "com.kan9774.musicapp"
     compileSdk = 37
+    // Compose 1.13.1 AARs require compileSdk >= 37.1 (checkDebugAarMetadata, run 51997522706).
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.kan9774.musicapp"
