@@ -1,6 +1,7 @@
 package com.kan9774.musicapp
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -18,7 +19,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.Player
 import com.kan9774.musicapp.data.ConnectionStore
+import com.kan9774.musicapp.playback.PlaybackService
 import com.kan9774.musicapp.playback.PlaybackSession
 import com.kan9774.musicapp.ui.ConnectionScreen
 import com.kan9774.musicapp.ui.PlayerScreen
@@ -74,7 +77,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (::playback.isInitialized) playback.release()
+        if (::playback.isInitialized) {
+            // Al cerrar la app (p. ej. con Atrás) estando en pausa, el servicio se
+            // detiene; si sigue reproduciendo o cargando, sigue en segundo plano.
+            val s = playback.state
+            if (isFinishing && !s.isPlaying && s.playbackState != Player.STATE_BUFFERING) {
+                stopService(Intent(applicationContext, PlaybackService::class.java))
+            }
+            playback.release()
+        }
         super.onDestroy()
     }
 }

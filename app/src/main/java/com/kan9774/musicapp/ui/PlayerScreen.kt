@@ -124,7 +124,11 @@ fun PlayerScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (state.errorMessage != null) state.errorMessage else "No hay ningún tema reproduciéndose.",
+                        text = when {
+                            state.errorMessage != null -> state.errorMessage
+                            state.connected -> "Preparando…"
+                            else -> "No hay ningún tema reproduciéndose."
+                        },
                         color = if (state.errorMessage != null) ErrorColor else MutedText,
                         fontSize = 24.sp,
                         textAlign = TextAlign.Center
