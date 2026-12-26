@@ -2,7 +2,7 @@ import java.io.File
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    // AGP 9 built-in Kotlin replaces org.jetbrains.kotlin.android (rejected since AGP 9.0).
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -54,11 +54,7 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
-}
+// Kotlin JVM target: AGP 9 built-in Kotlin derives it from compileOptions (17 above).
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
