@@ -74,6 +74,7 @@ fun ConnectionScreen(
         val mainHandler = Handler(Looper.getMainLooper())
         var serverPort = 0
         val ip = LocalLan.localIpv4Address()
+        val hostAddress = ip?.hostAddress.orEmpty()
         val server = if (ip == null) {
             serverNotice = "No se encontró una red local. Podés cargar la conexión manualmente."
             null
@@ -95,7 +96,7 @@ fun ConnectionScreen(
                 },
                 onCodeChanged = { newCode ->
                     mainHandler.post {
-                        connectUrl = ConnectionHttpServer.connectUrl(ip.hostAddress.orEmpty(), serverPort, newCode)
+                        connectUrl = ConnectionHttpServer.connectUrl(hostAddress, serverPort, newCode)
                     }
                 }
             )
@@ -104,7 +105,7 @@ fun ConnectionScreen(
             try {
                 server.start()
                 serverPort = server.localPort
-                connectUrl = ConnectionHttpServer.connectUrl(ip.hostAddress.orEmpty(), serverPort, server.code)
+                connectUrl = ConnectionHttpServer.connectUrl(hostAddress, serverPort, server.code)
             } catch (_: Exception) {
                 serverNotice = "No se pudo abrir el servidor para el celular en esta red."
                 server.stop()
