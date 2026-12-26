@@ -1,0 +1,179 @@
+package com.kan9774.musicapp.api
+
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+class ApiParseException(message: String) : Exception(message)
+
+data class PingInfo(
+    val ok: Boolean,
+    val api: String,
+    val appName: String?,
+    val appVersion: String?,
+    val serverName: String?,
+    val time: String?
+)
+
+data class ServerInfo(
+    val serverName: String?,
+    val appName: String?,
+    val appVersion: String?,
+    val apiVersion: String,
+    val libraryCapability: Boolean?,
+    val pageMax: Int?
+)
+
+data class Track(
+    val id: String,
+    val title: String,
+    val artist: String?,
+    val album: String? = null,
+    val durationSeconds: Double? = null
+) {
+    val displayTitle: String
+        get() = title.trim().ifEmpty { "Sin título" }
+
+    val displayArtist: String
+        get() = artist?.trim().orEmpty().ifEmpty { "Artista desconocido" }
+}
+
+data class TracksPage(
+    val items: List<Track>,
+    val limit: Int,
+    val offset: Int,
+    val total: Int,
+    val nextOffset: Int?,
+    val hasMore: Boolean
+)
+
+data class ApiErrorBody(
+    val code: String?,
+    val message: String?
+)
+
+object ApiParser {
+    fun parsePing(body: String): PingInfo {
+        val json = parseObject(body)
+        val ok = optBooleanStrict(json, "ok")
+            ?: throw ApiParseException("Falta el campo 'ok'.")
+        if (!ok) throw ApiParseException("El servidor no respondió ok=true.")
+        val api = optString(json, "api")
+            ?: throw ApiParseException("Falta el campo 'api'.")
+        if (api != "v1") throw ApiParseException("La API no es v1.")
+        return PingInfo(
+            ok = true,
+            api = api,
+            appName = optString(json, "app_name"),
+            appVersion = optString(json, "app_version"),
+            serverName = optString(json, "server_name"),
+            time = optString(json, "time")
+        )
+    }
+
+    fun parseInfo(body: String): ServerInfo {
+        val json = parseObject(body)
+        val apiObject = json.optJSONObject("api")
+            ?: throw ApiParseException("Falta el objeto 'api'.")
+        val version = optString(apiObject, "version")
+            ?: throw ApiParseException("Falta 'api.version'.")
+        if (version != "v1") throw ApiParseException("La API no es v1.")
+        val capabilities = json.optJSONObject("capabilities")
+        val limits = json.optJSONObject("limits")
+        return ServerInfo(
+            serverName = optString(json, "server_name"),
+            appName = optString(json, "app_name"),
+            appVersion = optString(json, "app_version"),
+            apiVersion = version,
+            libraryCapability = capabilities?.let { optBoolean(it, "library") },
+            pageMax = limits?.let { optInt(it, "page_max") }
+        )
+    }
+
+    fun parseTracksPage(body: String): TracksPage {
+        val json = parseObject(body)
+        val itemsArray = json.optJSONArray("items")
+            ?: throw ApiParseException("Falta el arreglo 'items'.")
+        val items = ArrayList<Track>(itemsArray.length())
+        for (i in 0 until itemsArray.length()) {
+            val item = itemsArray.optJSONObject(i)
+                ?: throw ApiParseException("El ítem $i no es un objeto.")
+            items.add(parseTrack(item))
+        }
+        val page = json.optJSONObject("page")
+            ?: throw ApiParseException("Falta el objeto 'page'.")
+        val limit = optInt(page, "limit") ?: throw ApiParseException("Falta 'page.limit'.")
+        val offset = optInt(page, "offset") ?: throw ApiParseException("Falta 'page.offset'.")
+        val total = optInt(page, "total") ?: throw ApiParseException("Falta 'page.total'.")
+        val hasMore = optBoolean(page, "has_more")
+            ?: throw ApiParseException("Falta 'page.has_more'.")
+        val nextOffset = optInt(page, "next_offset")
+        return TracksPage(
+            items = items,
+            limit = limit,
+            offset = offset,
+            total = total,
+            nextOffset = nextOffset,
+            hasMore = hasMore
+        )
+    }
+
+    fun parseTrack(obj: JSONObject): Track {
+        val id = optString(obj, "id") ?: throw ApiParseException("El tema no tiene 'id'.")
+        val title = optString(obj, "title") ?: throw ApiParseException("El tema no tiene 'title'.")
+        return Track(
+            id = id,
+            title = title,
+            artist = optString(obj, "artist"),
+            album = optString(obj, "album"),
+            durationSeconds = optDouble(obj, "duration_seconds")
+        )
+    }
+
+    fun parseApiError(body: String?): ApiErrorBody? {
+        if (body.isNullOrBlank()) return null
+        return try {
+            val root = JSONObject(body)
+            val error = root.optJSONObject("error") ?: return null
+            ApiErrorBody(code = optString(error, "code"), message = optString(error, "message"))
+        } catch (_: JSONException) {
+            null
+        }
+    }
+
+    private fun parseObject(body: String): JSONObject {
+        return try {
+            JSONObject(body)
+        } catch (e: JSONException) {
+            throw ApiParseException("La respuesta no es JSON válido.")
+        }
+    }
+
+    private fun optString(obj: JSONObject, key: String): String? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val value = obj.get(key)
+        if (value !is String) throw ApiParseException("El campo '$key' no es texto.")
+        return value
+    }
+
+    private fun optInt(obj: JSONObject, key: String): Int? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val value = obj.get(key)
+        if (value !is Number) throw ApiParseException("El campo '$key' no es un número.")
+        return value.toInt()
+    }
+
+    private fun optDouble(obj: JSONObject, key: String): Double? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val value = obj.get(key)
+        if (value !is Number) throw ApiParseException("El campo '$key' no es un número.")
+        return value.toDouble()
+    }
+
+    private fun optBoolean(obj: JSONObject, key: String): Boolean? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val value = obj.get(key)
+        if (value !is Boolean) throw ApiParseException("El campo '$key' no es booleano.")
+        return value
+    }
+}

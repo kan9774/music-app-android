@@ -1,0 +1,71 @@
+package com.kan9774.musicapp.api
+
+import java.net.URLEncoder
+import java.util.Locale
+
+/** Datos de conexión guardados en el dispositivo. */
+data class ConnectionConfig(
+    val host: String,
+    val port: Int = ApiUrls.DEFAULT_PORT,
+    val token: String
+) {
+    val baseUrl: String
+        get() = ApiUrls.baseUrl(host, port)
+}
+
+/**
+ * Armado de URLs del contrato /api/v1. Sin dependencias de Android para poder
+ * probarlo en tests JVM.
+ */
+object ApiUrls {
+    const val DEFAULT_PORT = 8787
+    const val API_PREFIX = "/api/v1"
+
+    fun normalizeHost(raw: String): String? {
+        var text = raw.trim()
+        if (text.isEmpty()) return null
+
+        val lower = text.lowercase(Locale.ROOT)
+        if (lower.startsWith("http://")) {
+            text = text.substring("http://".length)
+        } else if (lower.startsWith("https://")) {
+            text = text.substring("https://".length)
+        } else if (text.contains("://")) {
+            return null
+        }
+
+        text = text.trimEnd('/')
+        if (text.isEmpty()) return null
+        if (text.any { it.isWhitespace() || it == '/' || it == '?' || it == '#' || it == '@' }) return null
+        // Se acepta IPv6 entre corchetes o un host sin puerto embebido.
+        if (text.startsWith("[") && text.endsWith("]")) {
+            val inner = text.substring(1, text.length - 1)
+            if (inner.isEmpty() || inner.any { it != ':' && !it.isLetterOrDigit() && it != '.' }) return null
+            return text
+        }
+        if (text.contains(':')) return null
+        return text
+    }
+
+    fun isValidPort(port: Int): Boolean = port in 1..65535
+
+    fun baseUrl(host: String, port: Int): String = "http://$host:$port"
+
+    fun pingUrl(host: String, port: Int): String = "${baseUrl(host, port)}$API_PREFIX/ping"
+
+    fun infoUrl(host: String, port: Int): String = "${baseUrl(host, port)}$API_PREFIX/info"
+
+    fun tracksUrl(host: String, port: Int, limit: Int, offset: Int): String {
+        require(limit > 0) { "limit debe ser positivo" }
+        require(offset >= 0) { "offset no puede ser negativo" }
+        return "${baseUrl(host, port)}$API_PREFIX/tracks?limit=$limit&offset=$offset"
+    }
+
+    fun trackAudioUrl(config: ConnectionConfig, trackId: String): String {
+        val encodedId = encodePathSegment(trackId)
+        return "${config.baseUrl}$API_PREFIX/tracks/$encodedId/audio"
+    }
+
+    fun encodePathSegment(value: String): String =
+        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+}

@@ -31,6 +31,11 @@ jobs:
             : > "$RUNNER_TEMP/musicapp.jks"
           fi
 
+      - name: Run unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --no-daemon
+
       - name: Build debug APK
         env:
           ANDROID_KEYSTORE_FILE: ${{ runner.temp }}
