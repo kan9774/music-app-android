@@ -16,8 +16,6 @@ val ciKeystoreFile: File? = System.getenv("ANDROID_KEYSTORE_FILE")
 android {
     namespace = "com.kan9774.musicapp"
     compileSdk = 37
-    // Compose 1.13.1 AARs require compileSdk >= 37.1 (checkDebugAarMetadata, run 51997522706).
-    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.kan9774.musicapp"
@@ -59,11 +57,14 @@ android {
 // Kotlin JVM target: AGP 9 built-in Kotlin derives it from compileOptions (17 above).
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    // Compose 2026.12.00 (UI 1.13.x, Material3 1.5.0) and core-ktx 1.20.0 require
+    // minSdk 24. BOM 2026.09.00 (Compose 1.12.1, Material3 1.4.0) and core-ktx
+    // 1.19.1 are the latest stable lines that still support minSdk 23.
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.13.1")
-    implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.core:core-ktx:1.19.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
