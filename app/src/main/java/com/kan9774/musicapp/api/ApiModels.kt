@@ -55,7 +55,7 @@ data class ApiErrorBody(
 object ApiParser {
     fun parsePing(body: String): PingInfo {
         val json = parseObject(body)
-        val ok = optBooleanStrict(json, "ok")
+        val ok = optBoolean(json, "ok")
             ?: throw ApiParseException("Falta el campo 'ok'.")
         if (!ok) throw ApiParseException("El servidor no respondió ok=true.")
         val api = optString(json, "api")
