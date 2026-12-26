@@ -1,11 +1,15 @@
 package com.kan9774.musicapp.ui
 
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,8 +42,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.os.Handler
-import android.os.Looper
 import com.kan9774.musicapp.api.ApiFailure
 import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
@@ -116,14 +118,15 @@ fun ConnectionScreen(
         }
     }
 
-    val addressFocus = remember { FocusRequester() }
     val portFocus = remember { FocusRequester() }
     val tokenFocus = remember { FocusRequester() }
     val connectFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
 
+    // Al entrar se enfoca el botón Conectar (no un campo de texto) para que el
+    // teclado no se abra solo en la TV.
     LaunchedEffect(Unit) {
-        runCatching { addressFocus.requestFocus() }
+        runCatching { connectFocus.requestFocus() }
     }
 
     fun submit() {
@@ -169,166 +172,201 @@ fun ConnectionScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(NearBlack)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 40.dp, vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 32.dp, vertical = 22.dp)
     ) {
         Column(
-            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier
+                .widthIn(max = 1400.dp)
+                .fillMaxSize()
+                .align(Alignment.Center),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Conectar con la PC",
-                color = Color.White,
-                fontSize = 36.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Music-App usa el servidor de música de tu PC en la red local. Escaneá el QR con el celular para cargar dirección, puerto y token desde ahí, o ingresalos manualmente acá abajo.",
-                color = MutedText,
-                fontSize = 18.sp
-            )
-
-            connectUrl?.let { url ->
-                ConnectionQrBlock(url = url)
-            } ?: serverNotice?.let { notice ->
-                Text(text = notice, color = MutedText, fontSize = 16.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Conectar con la PC",
+                    color = Color.White,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Escaneá el QR con el celular para cargar dirección, puerto y token, o ingresalos manualmente a la derecha.",
+                    color = MutedText,
+                    fontSize = 16.sp
+                )
             }
-
-            TvTextField(
-                value = host,
-                onValueChange = { host = it; errorMessage = null },
-                label = "Dirección (IP o nombre de la PC)",
-                enabled = !connecting,
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Next,
-                onImeAction = { runCatching { portFocus.requestFocus() } },
-                focusRequester = addressFocus
-            )
-
-            TvTextField(
-                value = portText,
-                onValueChange = { newValue ->
-                    portText = newValue.filter { it.isDigit() }.take(5)
-                    errorMessage = null
-                },
-                label = "Puerto (por defecto 8787)",
-                enabled = !connecting,
-                keyboardType = KeyboardType.Number,
-                imeAction = ImeAction.Next,
-                onImeAction = { runCatching { tokenFocus.requestFocus() } },
-                focusRequester = portFocus
-            )
-
-            TvTextField(
-                value = token,
-                onValueChange = { token = it; errorMessage = null },
-                label = "Token del servidor",
-                enabled = !connecting,
-                visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Done,
-                onImeAction = { submit() },
-                focusRequester = tokenFocus
-            )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                TvButton(
-                    text = if (showToken) "Ocultar token" else "Mostrar token",
-                    onClick = { showToken = !showToken },
-                    enabled = !connecting,
-                    compact = true
-                )
-            }
+                // Panel izquierdo: QR y URL siempre visibles.
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(14.dp))
+                        .background(Color(0xFF151515), RoundedCornerShape(14.dp))
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Cargar desde el celular",
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val url = connectUrl
+                    val notice = serverNotice
+                    if (url != null) {
+                        QrImage(url = url, sizeDp = 200)
+                        Text(
+                            text = "O abrí esta dirección en el celular:",
+                            color = MutedText,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = url,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "El código del QR sirve para un solo uso desde la red local.",
+                            color = MutedText,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        Text(
+                            text = notice ?: "Abriendo el servidor para el celular…",
+                            color = MutedText,
+                            fontSize = 16.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 24.dp)
+                        )
+                    }
+                }
 
-            errorMessage?.let { message ->
-                ErrorBanner(message = message)
-            }
+                // Panel derecho: carga manual.
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(14.dp))
+                        .background(Color(0xFF151515), RoundedCornerShape(14.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Carga manual",
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
 
-            TvButton(
-                text = if (connecting) "Conectando…" else "Conectar",
-                onClick = { submit() },
-                enabled = !connecting,
-                modifier = Modifier.fillMaxWidth(),
-                focusRequester = connectFocus
-            )
+                    TvTextField(
+                        value = host,
+                        onValueChange = { host = it; errorMessage = null },
+                        label = "Dirección (IP o nombre de la PC)",
+                        enabled = !connecting,
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next,
+                        onImeAction = { runCatching { portFocus.requestFocus() } }
+                    )
 
-            if (canCancel) {
-                TvButton(
-                    text = "Cancelar",
-                    onClick = onCancel,
-                    enabled = !connecting,
-                    compact = true
-                )
+                    TvTextField(
+                        value = portText,
+                        onValueChange = { newValue ->
+                            portText = newValue.filter { it.isDigit() }.take(5)
+                            errorMessage = null
+                        },
+                        label = "Puerto (por defecto 8787)",
+                        enabled = !connecting,
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Next,
+                        onImeAction = { runCatching { tokenFocus.requestFocus() } },
+                        focusRequester = portFocus
+                    )
+
+                    TvTextField(
+                        value = token,
+                        onValueChange = { token = it; errorMessage = null },
+                        label = "Token del servidor",
+                        enabled = !connecting,
+                        visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                        onImeAction = { submit() },
+                        focusRequester = tokenFocus
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Start
+                    ) {
+                        TvButton(
+                            text = if (showToken) "Ocultar token" else "Mostrar token",
+                            onClick = { showToken = !showToken },
+                            enabled = !connecting,
+                            compact = true
+                        )
+                    }
+
+                    errorMessage?.let { message ->
+                        ErrorBanner(message = message)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        TvButton(
+                            text = if (connecting) "Conectando…" else "Conectar",
+                            onClick = { submit() },
+                            enabled = !connecting,
+                            modifier = Modifier.weight(1f),
+                            focusRequester = connectFocus
+                        )
+                        if (canCancel) {
+                            TvButton(
+                                text = "Cancelar",
+                                onClick = onCancel,
+                                enabled = !connecting,
+                                compact = true
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ConnectionQrBlock(url: String) {
+private fun QrImage(url: String, sizeDp: Int) {
     var bitmap by remember(url) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url) {
         bitmap = withContext(Dispatchers.Default) {
             QrCodeRenderer.render(url, sizePx = 640)
         }
     }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(14.dp))
-            .background(Color(0xFF151515), RoundedCornerShape(14.dp))
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = "Cargar desde el celular",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.SemiBold
+    bitmap?.let { image ->
+        Image(
+            bitmap = image,
+            contentDescription = "Código QR para cargar la conexión desde el celular",
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .background(Color.White, RoundedCornerShape(8.dp))
+                .padding(6.dp),
+            contentScale = ContentScale.Fit
         )
-        bitmap?.let { image ->
-            Image(
-                bitmap = image,
-                contentDescription = "Código QR para cargar la conexión desde el celular",
-                modifier = Modifier
-                    .size(260.dp)
-                    .background(Color.White, RoundedCornerShape(8.dp))
-                    .padding(6.dp),
-                contentScale = ContentScale.Fit
-            )
-        }
-        Text(
-            text = "O abrí esta dirección en el celular:",
-            color = MutedText,
-            fontSize = 15.sp
-        )
-        Text(
-            text = url,
-            color = Color.White,
-            fontSize = 17.sp,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = "El código del QR sirve para un solo uso desde la red local.",
-            color = MutedText,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = "Carga manual",
-            color = Color.White,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-    }
+    } ?: Box(modifier = Modifier.size(sizeDp.dp))
 }

@@ -66,6 +66,17 @@ object ApiUrls {
         return "${config.baseUrl}$API_PREFIX/tracks/$encodedId/audio"
     }
 
+    const val MIN_COVER_SIZE = 1
+    const val MAX_COVER_SIZE = 1200
+    const val LIST_COVER_SIZE = 96
+    const val PLAYER_COVER_SIZE = 600
+
+    fun trackCoverUrl(config: ConnectionConfig, trackId: String, size: Int = 300): String {
+        require(size in MIN_COVER_SIZE..MAX_COVER_SIZE) { "size de portada fuera de rango" }
+        val encodedId = encodePathSegment(trackId)
+        return "${config.baseUrl}$API_PREFIX/tracks/$encodedId/cover?size=$size"
+    }
+
     fun encodePathSegment(value: String): String =
         URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 }

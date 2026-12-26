@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +74,11 @@ fun TvButton(
         enabled = enabled,
         modifier = buttonModifier,
         shape = shape,
+        contentPadding = if (compact) {
+            PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+        } else {
+            PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+        },
         colors = ButtonDefaults.buttonColors(
             containerColor = if (focused) FocusedContainer else UnfocusedContainer,
             contentColor = if (focused) Color.Black else Color.White,

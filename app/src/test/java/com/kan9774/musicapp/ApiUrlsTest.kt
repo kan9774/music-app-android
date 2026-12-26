@@ -84,6 +84,38 @@ class ApiUrlsTest {
     }
 
     @Test
+    fun coverUrlUsesTrackIdSizeAndNoToken() {
+        val config = ConnectionConfig(host = host, port = 8787, token = "token-secreto-de-prueba")
+        assertEquals(
+            "http://192.0.2.10:8787/api/v1/tracks/idFalso1234/cover?size=300",
+            ApiUrls.trackCoverUrl(config, "idFalso1234")
+        )
+        assertEquals(
+            "http://192.0.2.10:8787/api/v1/tracks/idFalso1234/cover?size=96",
+            ApiUrls.trackCoverUrl(config, "idFalso1234", ApiUrls.LIST_COVER_SIZE)
+        )
+        assertEquals(
+            "http://192.0.2.10:8787/api/v1/tracks/id%20con%20espacio/cover?size=600",
+            ApiUrls.trackCoverUrl(config, "id con espacio", ApiUrls.PLAYER_COVER_SIZE)
+        )
+        val url = ApiUrls.trackCoverUrl(config, "idFalso1234", 300)
+        assertFalse(url.contains(config.token))
+        assertFalse(url.contains("token="))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun coverUrlRejectsSizeZero() {
+        val config = ConnectionConfig(host = host, port = 8787, token = "token-inventado")
+        ApiUrls.trackCoverUrl(config, "idFalso1234", 0)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun coverUrlRejectsSizeAboveMaximum() {
+        val config = ConnectionConfig(host = host, port = 8787, token = "token-inventado")
+        ApiUrls.trackCoverUrl(config, "idFalso1234", 1201)
+    }
+
+    @Test
     fun defaultPortIs8787() {
         assertEquals(8787, ApiUrls.DEFAULT_PORT)
         val config = ConnectionConfig(host = host, token = "token-inventado")

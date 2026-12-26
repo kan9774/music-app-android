@@ -175,6 +175,25 @@ class ApiParsingTest {
     }
 
     @Test
+    fun parseTracksPageReadsHasCoverFlag() {
+        val page = ApiParser.parseTracksPage(
+            """
+            {
+              "items": [
+                {"id": "id1", "title": "Con portada", "has_cover": true},
+                {"id": "id2", "title": "Sin portada", "has_cover": false},
+                {"id": "id3", "title": "Sin dato"}
+              ],
+              "page": {"limit": 50, "offset": 0, "total": 3, "has_more": false}
+            }
+            """.trimIndent()
+        )
+        assertEquals(true, page.items[0].hasCover)
+        assertEquals(false, page.items[1].hasCover)
+        assertNull(page.items[2].hasCover)
+    }
+
+    @Test
     fun parseApiErrorReadsCodeAndMessage() {
         val error = ApiParser.parseApiError(
             """{"error":{"code":"unauthorized","message":"Token inválido","request_id":"req-1"}}"""

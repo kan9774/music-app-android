@@ -1,45 +1,95 @@
 package com.kan9774.musicapp
 
-import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import com.kan9774.musicapp.api.ConnectionConfig
-import com.kan9774.musicapp.api.Track
+import androidx.compose.ui.platform.LocalContext
 import com.kan9774.musicapp.data.ConnectionStore
+import com.kan9774.musicapp.playback.PlaybackSession
 import com.kan9774.musicapp.ui.ConnectionScreen
-import com.kan9774.musicapp.ui.NearBlack
 import com.kan9774.musicapp.ui.PlayerScreen
 import com.kan9774.musicapp.ui.TrackListScreen
 
 class MainActivity : ComponentActivity() {
+    private lateinit var playback: PlaybackSession
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        playback = PlaybackSession(applicationContext)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                MusicAppRoot(applicationContext)
+                MusicAppRoot(playback)
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (::playback.isInitialized && handleMediaKey(keyCode)) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun handleMediaKey(keyCode: Int): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+                playback.togglePlayPause()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                playback.play()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> {
+                playback.pause()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                playback.next()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                playback.previous()
+                true
+            }
+            else -> false
+        }
+    }
+
+    override fun onDestroy() {
+        if (::playback.isInitialized) playback.release()
+        super.onDestroy()
     }
 }
 
 @Composable
-fun MusicAppRoot(context: Context) {
+fun MusicAppRoot(playback: PlaybackSession) {
+    val context = LocalContext.current
     var connection by remember { mutableStateOf(ConnectionStore.load(context)) }
     var editingConnection by remember { mutableStateOf(connection == null) }
-    var selectedTrack by remember { mutableStateOf<Track?>(null) }
+    var showPlayer by remember { mutableStateOf(false) }
+
+    DisposableEffect(playback) {
+        playback.connect()
+        onDispose { }
+    }
 
     val current = connection
     when {
@@ -51,34 +101,37 @@ fun MusicAppRoot(context: Context) {
                 initial = current,
                 canCancel = current != null,
                 onCancel = { editingConnection = false },
-                onConnected = { config: ConnectionConfig ->
+                onConnected = { config ->
+                    val previous = connection
                     ConnectionStore.save(context, config)
+                    if (previous != null && previous != config) {
+                        playback.clearPlayback()
+                        showPlayer = false
+                    }
                     connection = config
-                    selectedTrack = null
                     editingConnection = false
                 }
             )
         }
 
-        selectedTrack != null -> {
-            key(selectedTrack!!.id) {
-                PlayerScreen(
-                    config = current,
-                    track = selectedTrack!!,
-                    onBack = { selectedTrack = null }
-                )
-            }
+        showPlayer -> {
+            PlayerScreen(
+                config = current,
+                playback = playback,
+                onBack = { showPlayer = false }
+            )
         }
 
         else -> {
             key(current) {
                 TrackListScreen(
                     config = current,
+                    playback = playback,
                     onChangeConnection = {
-                        selectedTrack = null
+                        showPlayer = false
                         editingConnection = true
                     },
-                    onSelectTrack = { track -> selectedTrack = track }
+                    onOpenPlayer = { showPlayer = true }
                 )
             }
         }

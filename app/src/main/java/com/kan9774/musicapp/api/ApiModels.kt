@@ -29,7 +29,8 @@ data class Track(
     val title: String,
     val artist: String?,
     val album: String? = null,
-    val durationSeconds: Double? = null
+    val durationSeconds: Double? = null,
+    val hasCover: Boolean? = null
 ) {
     val displayTitle: String
         get() = title.trim().ifEmpty { "Sin título" }
@@ -126,7 +127,8 @@ object ApiParser {
             title = title,
             artist = optString(obj, "artist"),
             album = optString(obj, "album"),
-            durationSeconds = optDouble(obj, "duration_seconds")
+            durationSeconds = optDouble(obj, "duration_seconds"),
+            hasCover = optBoolean(obj, "has_cover")
         )
     }
 

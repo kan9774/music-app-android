@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,9 +37,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kan9774.musicapp.api.ApiFailure
+import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.LocalApiClient
 import com.kan9774.musicapp.api.Track
+import com.kan9774.musicapp.playback.PlaybackSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -51,8 +52,9 @@ private const val PAGE_SIZE = 50
 @Composable
 fun TrackListScreen(
     config: ConnectionConfig,
+    playback: PlaybackSession,
     onChangeConnection: () -> Unit,
-    onSelectTrack: (Track) -> Unit
+    onOpenPlayer: () -> Unit
 ) {
     val client = remember(config) { LocalApiClient(config) }
     val scope = rememberCoroutineScope()
@@ -90,7 +92,7 @@ fun TrackListScreen(
             } catch (e: ApiFailure) {
                 if (tracks.isEmpty()) loadError = e.message else pageError = e.message
             } catch (_: Exception) {
-                val message = "No se pudo cargar la lista de temas."
+                val message = "No se pudo cargar la lista de temas. Verificá la conexión con la PC."
                 if (tracks.isEmpty()) loadError = message else pageError = message
             } finally {
                 loading = false
@@ -114,6 +116,8 @@ fun TrackListScreen(
             runCatching { firstItemFocus.requestFocus() }
         }
     }
+
+    val playbackState = playback.state
 
     Column(
         modifier = Modifier
@@ -143,6 +147,14 @@ fun TrackListScreen(
                 text = "Cambiar conexión",
                 onClick = onChangeConnection,
                 compact = true
+            )
+        }
+
+        if (playbackState.currentTrackId != null) {
+            NowPlayingBar(
+                config = config,
+                playbackState = playbackState,
+                onClick = onOpenPlayer
             )
         }
 
@@ -203,6 +215,7 @@ fun TrackListScreen(
                     ) {
                         itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
                             TrackRow(
+                                config = config,
                                 track = track,
                                 focusRequester = if (index == 0) firstItemFocus else null,
                                 onFocused = {
@@ -210,7 +223,18 @@ fun TrackListScreen(
                                         loadNext()
                                     }
                                 },
-                                onClick = { onSelectTrack(track) }
+                                onClick = {
+                                    // La cola se arma con toda la biblioteca: lo cargado
+                                    // arranca ya y el resto se agrega en segundo plano.
+                                    playback.playFromLibrary(
+                                        config = config,
+                                        loadedTracks = tracks,
+                                        selectedTrackId = track.id,
+                                        nextOffset = nextOffset,
+                                        hasMore = hasMore
+                                    )
+                                    onOpenPlayer()
+                                }
                             )
                         }
 
@@ -230,10 +254,20 @@ fun TrackListScreen(
 
                         pageError?.let { message ->
                             item(key = "page-error") {
-                                ErrorBanner(
-                                    message = message,
-                                    modifier = Modifier.padding(vertical = 8.dp)
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ErrorBanner(message = message)
+                                    TvButton(
+                                        text = "Reintentar",
+                                        onClick = { loadNext() },
+                                        compact = true,
+                                        enabled = !loading
+                                    )
+                                }
                             }
                         }
 
@@ -255,7 +289,76 @@ fun TrackListScreen(
 }
 
 @Composable
+private fun NowPlayingBar(
+    config: ConnectionConfig,
+    playbackState: com.kan9774.musicapp.playback.PlaybackUiState,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    val modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 10.dp)
+        .onFocusChanged { focused = it.isFocused }
+        .border(
+            width = if (focused) 3.dp else 0.dp,
+            color = if (focused) FocusedBorder else Color.Transparent,
+            shape = shape
+        )
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        shape = shape,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (focused) FocusedContainer else Color(0xFF16242E),
+            contentColor = if (focused) Color.Black else Color.White
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            PlayerCover(
+                config = config,
+                trackId = playbackState.currentTrackId,
+                sizeDp = 46.dp,
+                pixelSize = ApiUrls.LIST_COVER_SIZE,
+                modifier = Modifier
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Sonando ahora",
+                    fontSize = 13.sp,
+                    color = if (focused) Color(0xFF1A1A1A) else FocusedContainer,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "${playbackState.title} — ${playbackState.artist}",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            val status = when {
+                playbackState.errorMessage != null -> "Error"
+                playbackState.isPlaying -> "Reproduciendo"
+                else -> "En pausa"
+            }
+            Text(
+                text = "$status · Volver al reproductor",
+                fontSize = 14.sp,
+                color = if (focused) Color(0xFF1A1A1A) else MutedText
+            )
+        }
+    }
+}
+
+@Composable
 private fun TrackRow(
+    config: ConnectionConfig,
     track: Track,
     focusRequester: FocusRequester?,
     onFocused: () -> Unit,
@@ -289,7 +392,7 @@ private fun TrackRow(
         onClick = onClick,
         modifier = modifier,
         shape = shape,
-        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (focused) FocusedContainer else UnfocusedContainer,
             contentColor = if (focused) Color.Black else Color.White
@@ -298,8 +401,14 @@ private fun TrackRow(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            TrackCover(
+                track = track,
+                config = config,
+                sizeDp = 54.dp,
+                pixelSize = ApiUrls.LIST_COVER_SIZE
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.displayTitle,
@@ -316,12 +425,20 @@ private fun TrackRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            val duration = formatTrackDuration(track.durationSeconds)
+            if (duration.isNotEmpty()) {
+                Text(
+                    text = duration,
+                    fontSize = 16.sp,
+                    color = if (focused) Color(0xFF1A1A1A) else MutedText
+                )
+            }
             if (focused) {
                 Text(
                     text = "OK",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 12.dp)
+                    modifier = Modifier.padding(start = 6.dp)
                 )
             }
         }
