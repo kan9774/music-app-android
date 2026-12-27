@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,76 +33,54 @@ import androidx.compose.ui.unit.sp
 import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.Track
-import com.kan9774.musicapp.catalog.CatalogGrouping
 import com.kan9774.musicapp.catalog.CatalogState
 import kotlinx.coroutines.launch
-
-private data class HomeCardData(
-    val key: String,
-    val title: String,
-    val tracks: List<Track>,
-    val kind: HomeRowKind
-)
-
-private data class HomeRowData(
-    val title: String,
-    val cards: List<HomeCardData>
-)
-
-private fun countLabel(count: Int): String =
-    if (count == 1) "1 tema" else "$count temas"
-
-private fun buildHomeRows(catalog: CatalogState): List<HomeRowData> {
-    val listCards = catalog.lists.map { list ->
-        HomeCardData(
-            key = "list:${list.id}",
-            title = list.title,
-            tracks = list.tracks,
-            kind = HomeRowKind.LISTS
-        )
-    }
-    val albumCards = CatalogGrouping.albums(catalog.tracks).map { collection ->
-        HomeCardData(
-            key = "album:${collection.title}",
-            title = collection.title,
-            tracks = collection.tracks,
-            kind = HomeRowKind.ALBUMS
-        )
-    }
-    val genreCards = CatalogGrouping.genres(catalog.tracks).map { collection ->
-        HomeCardData(
-            key = "genre:${collection.title}",
-            title = collection.title,
-            tracks = collection.tracks,
-            kind = HomeRowKind.GENRES
-        )
-    }
-    return listOf(
-        HomeRowData("Listas", listCards),
-        HomeRowData("Álbumes", albumCards),
-        HomeRowData("Géneros", genreCards)
-    )
-}
 
 @Composable
 fun HomeScreen(
     config: ConnectionConfig,
     catalog: CatalogState,
     focusRequest: FocusRequest?,
-    onOpenCollection: (CollectionDetail) -> Unit
+    onOpenCollection: (CollectionDetail) -> Unit,
+    onOpenGrid: (HomeRowModel) -> Unit
 ) {
     val requesters = remember { HashMap<String, FocusRequester>() }
     val retryFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
-    val rows = remember(catalog) { buildHomeRows(catalog) }
+    var rows by remember { mutableStateOf<List<HomeRowModel>?>(null) }
+    LaunchedEffect(catalog) {
+        rows = buildHomeRows(catalog.tracks, catalog.lists, shuffle = true)
+    }
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+
+    // Cada fila muestra como máximo HOME_ROW_ITEM_LIMIT elementos más la tarjeta "+".
+    val displayedRows = remember(rows) {
+        rows?.map { row ->
+            row.copy(cards = selectUpToLimit(row.cards) + listOf(plusCard(row.kind)))
+        }
+    }
+    val rowStates = remember { HashMap<HomeRowKind, LazyListState>() }
+
+    // Al enfocar una tarjeta, su fila se desplaza para que quede visible entera.
+    LaunchedEffect(focusedKey) {
+        val key = focusedKey ?: return@LaunchedEffect
+        val row = displayedRows?.firstOrNull { it.cards.any { card -> card.key == key } }
+        if (row == null) return@LaunchedEffect
+        val index = row.cards.indexOfFirst { it.key == key }
+        val state = rowStates[row.kind]
+        if (index >= 0 && state != null) {
+            scope.launch { state.scrollToItem(index) }
+        }
+    }
 
     LaunchedEffect(focusRequest) {
         val target = focusRequest?.target
         if (target is FocusTarget.Home) {
             val key = target.key
-            val focusKey = if (key != null) key else rows.firstOrNull()?.cards?.firstOrNull()?.key
-            val requester = focusKey?.let { requesters.getOrPut(it) { FocusRequester() } }
-            if (requester != null) {
+                ?: displayedRows?.flatMap { it.cards }?.firstOrNull()?.key
+            val focusKey = key ?: (displayedRows?.firstOrNull()?.cards?.firstOrNull()?.key)
+            if (focusKey != null) {
+                val requester = requesters.getOrPut(focusKey) { FocusRequester() }
                 requestFocusWhenReady(requester)
             }
         }
@@ -130,8 +109,10 @@ fun HomeScreen(
                     focusRequester = retryFocus
                 )
             }
+        } else if (displayedRows.isNullOrEmpty()) {
+            // La biblioteca todavía no está lista: no se construye nada.
         } else {
-            rows.forEach { row ->
+            displayedRows.forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -143,32 +124,34 @@ fun HomeScreen(
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold
                     )
+                    val total = rows?.firstOrNull { it.kind == row.kind }?.cards?.size
+                        ?: row.cards.size
                     Text(
-                        text = if (row.cards.isEmpty()) "0" else if (row.cards.size == 1) "1 grupo" else "${row.cards.size} grupos",
+                        text = when (total) {
+                            0 -> "0"
+                            1 -> "1 grupo"
+                            else -> "$total grupos"
+                        },
                         color = AppTextSecondary,
                         fontSize = 13.sp
                     )
                 }
-                if (row.cards.isEmpty()) {
-                    Text(
-                        text = "Todavía no hay ${row.title.lowercase()}.",
-                        color = AppTextSecondary,
-                        fontSize = 15.sp,
-                        modifier = Modifier.padding(horizontal = 48.dp, vertical = 6.dp)
-                    )
-                } else {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(vertical = 4.dp)
-                    ) {
-                        items(row.cards) { card ->
-                            HomeCard(
-                                config = config,
-                                card = card,
-                                requesters = requesters,
-                                onOpenCollection = onOpenCollection
-                            )
-                        }
+                val state = rowStates.getOrPut(row.kind) { LazyListState() }
+                LazyRow(
+                    state = state,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp)
+                ) {
+                    items(row.cards) { card ->
+                        val isPlus = card.key == plusCardKey(row.kind)
+                        HomeCard(
+                            config = config,
+                            card = card,
+                            requesters = requesters,
+                            onOpenCollection = onOpenCollection,
+                            onOpenGrid = { onOpenGrid(row) },
+                            onFocused = { key -> focusedKey = key }
+                        )
                     }
                 }
             }
@@ -176,28 +159,46 @@ fun HomeScreen(
     }
 }
 
+private fun countLabel(count: Int): String =
+    if (count == 1) "1 tema" else "$count temas"
+
+/** La tarjeta "+" de cada fila: abre la cuadrícula con todos los elementos de la fila. */
+fun plusCard(kind: HomeRowKind): HomeCardModel {
+    return HomeCardModel(
+        key = plusCardKey(kind),
+        title = "+",
+        tracks = emptyList(),
+        kind = kind
+    )
+}
+
 @Composable
-private fun HomeCard(
+fun HomeCard(
     config: ConnectionConfig,
-    card: HomeCardData,
+    card: HomeCardModel,
     requesters: MutableMap<String, FocusRequester>,
-    onOpenCollection: (CollectionDetail) -> Unit
+    onOpenCollection: (CollectionDetail) -> Unit,
+    onOpenGrid: () -> Unit,
+    onFocused: (String) -> Unit
 ) {
     val requester = requesters.getOrPut(card.key) { FocusRequester() }
-    var focused by remember(card.key) { mutableStateOf(false) }
     TvFocusCard(
         onClick = {
-            onOpenCollection(
-                CollectionDetail(
-                    key = card.key,
-                    title = card.title,
-                    kind = card.kind,
-                    tracks = card.tracks
+            if (card.key == plusCardKey(card.kind)) {
+                onOpenGrid()
+            } else {
+                onOpenCollection(
+                    CollectionDetail(
+                        key = card.key,
+                        title = card.title,
+                        kind = card.kind,
+                        tracks = card.tracks
+                    )
                 )
-            )
+            }
         },
         focusRequester = requester,
-        onFocused = { focused = true },
+        onFocused = { onFocused(card.key) },
         modifier = Modifier.width(if (card.kind == HomeRowKind.LISTS) 220.dp else 150.dp)
     ) { isFocused ->
         when (card.kind) {

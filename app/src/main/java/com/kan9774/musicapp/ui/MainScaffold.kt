@@ -43,7 +43,11 @@ fun MainScaffold(
         tracks: List<Track>,
         selectedTrackId: String?,
         shuffleAll: Boolean
-    ) -> Unit
+    ) -> Unit,
+    homeGrid: HomeRowModel?,
+    onCloseHomeGrid: () -> Unit,
+    onOpenGrid: (HomeRowModel) -> Unit,
+    onRefreshLibrary: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -51,62 +55,83 @@ fun MainScaffold(
             .background(AppBackground)
             .padding(horizontal = SIDE_MARGIN_DP.dp, vertical = VERTICAL_MARGIN_DP.dp)
     ) {
-        SideMenu(
-            section = section,
-            onSelect = onSelectSection,
-            focusRequest = focusRequest
-        )
-        Spacer(modifier = Modifier.width(24.dp))
-        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                if (detail != null) {
-                    DetailScreen(
-                        config = config,
-                        detail = detail,
-                        focusRequest = focusRequest,
-                        onBack = onCloseDetail,
-                        onPlay = onPlayDetail
-                    )
-                } else {
-                    when (section) {
-                        MainSection.HOME -> HomeScreen(
-                            config = config,
-                            catalog = catalog,
-                            focusRequest = focusRequest,
-                            onOpenCollection = onOpenCollection
-                        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Encabezado de la app (ícono + "Music-App") arriba del menú.
+            AppHeader(modifier = Modifier.fillMaxWidth())
+            Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                SideMenu(
+                    section = section,
+                    onSelect = onSelectSection,
+                    focusRequest = focusRequest
+                )
+                Spacer(modifier = Modifier.width(24.dp))
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        if (homeGrid != null) {
+                            HomeGridScreen(
+                                config = config,
+                                row = homeGrid,
+                                focusRequest = focusRequest,
+                                onBack = onCloseHomeGrid,
+                                onOpenCollection = onOpenCollection
+                            )
+                        } else if (detail != null) {
+                            DetailScreen(
+                                config = config,
+                                detail = detail,
+                                focusRequest = focusRequest,
+                                onBack = onCloseDetail,
+                                onPlay = onPlayDetail
+                            )
+                        } else {
+                            when (section) {
+                                MainSection.HOME -> HomeScreen(
+                                    config = config,
+                                    catalog = catalog,
+                                    focusRequest = focusRequest,
+                                    onOpenCollection = onOpenCollection,
+                                    onOpenGrid = onOpenGrid
+                                )
 
-                        MainSection.LIBRARY -> LibraryScreen(
-                            config = config,
-                            catalog = catalog,
-                            gridState = libraryGridState,
-                            focusRequest = focusRequest,
-                            onFocusTrack = onLibraryFocus,
-                            onPlayTrack = onPlayLibraryTrack
-                        )
+                                MainSection.LIBRARY -> LibraryScreen(
+                                    config = config,
+                                    catalog = catalog,
+                                    gridState = libraryGridState,
+                                    focusRequest = focusRequest,
+                                    onFocusTrack = onLibraryFocus,
+                                    onPlayTrack = onPlayLibraryTrack
+                                )
 
-                        MainSection.SETTINGS -> SettingsScreen(
-                            config = config,
-                            accent = accent,
-                            onAccentChange = onAccentChange,
-                            onChangeConnection = onChangeConnection,
-                            focusRequest = focusRequest,
-                            onFocusKey = onSettingsFocus
-                        )
+                                MainSection.SETTINGS -> SettingsScreen(
+                                    config = config,
+                                    accent = accent,
+                                    onAccentChange = onAccentChange,
+                                    onChangeConnection = onChangeConnection,
+                                    focusRequest = focusRequest,
+                                    onFocusKey = onSettingsFocus,
+                                    onRefreshLibrary = onRefreshLibrary
+                                )
+                            }
+                        }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    // La barra "Sonando ahora" queda fuera del área desplazable:
+                    // no tapa contenido de las listas.
+                    NowPlayingBar(
+                        config = config,
+                        playbackState = playback.state,
+                        onClick = onOpenPlayerFromBar,
+                        focusRequest = focusRequest,
+                        onPrev = { playback.previous() },
+                        onTogglePlayPause = { playback.togglePlayPause() },
+                        onNext = { playback.next() }
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            NowPlayingBar(
-                config = config,
-                playbackState = playback.state,
-                onClick = onOpenPlayerFromBar,
-                focusRequest = focusRequest
-            )
         }
     }
 }

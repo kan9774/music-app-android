@@ -34,7 +34,8 @@ fun SettingsScreen(
     onAccentChange: (AccentOption) -> Unit,
     onChangeConnection: () -> Unit,
     focusRequest: FocusRequest?,
-    onFocusKey: (String) -> Unit
+    onFocusKey: (String) -> Unit,
+    onRefreshLibrary: () -> Unit
 ) {
     val optionRequesters = remember {
         AccentOption.entries.associateWith { FocusRequester() }
@@ -130,6 +131,12 @@ fun SettingsScreen(
                 }
             }
         }
+
+        TvButton(
+            text = "Actualizar biblioteca",
+            onClick = onRefreshLibrary,
+            modifier = Modifier.padding(top = 16.dp)
+        )
 
         Text(
             text = "Conexión",

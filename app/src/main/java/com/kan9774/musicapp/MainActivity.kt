@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.Player
@@ -27,6 +28,7 @@ import com.kan9774.musicapp.data.AppSettingsStore
 import com.kan9774.musicapp.data.ConnectionStore
 import com.kan9774.musicapp.playback.PlaybackService
 import com.kan9774.musicapp.playback.PlaybackSession
+import kotlinx.coroutines.launch
 import com.kan9774.musicapp.ui.AccentOption
 import com.kan9774.musicapp.ui.AppBackground
 import com.kan9774.musicapp.ui.AppError
@@ -37,10 +39,12 @@ import com.kan9774.musicapp.ui.CollectionDetail
 import com.kan9774.musicapp.ui.ConnectionScreen
 import com.kan9774.musicapp.ui.FocusRequest
 import com.kan9774.musicapp.ui.FocusTarget
+import com.kan9774.musicapp.ui.HomeRowModel
 import com.kan9774.musicapp.ui.LocalAccent
 import com.kan9774.musicapp.ui.MainScaffold
 import com.kan9774.musicapp.ui.MainSection
 import com.kan9774.musicapp.ui.PlayerScreen
+import com.kan9774.musicapp.ui.plusCardKey
 
 class MainActivity : ComponentActivity() {
     private lateinit var playback: PlaybackSession
@@ -119,6 +123,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MusicAppRoot(playback: PlaybackSession) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var connection by remember { mutableStateOf(ConnectionStore.load(context)) }
     var editingConnection by remember { mutableStateOf(connection == null) }
     var showPlayer by remember { mutableStateOf(false) }
@@ -132,6 +137,7 @@ fun MusicAppRoot(playback: PlaybackSession) {
     var playerReturnTarget by remember { mutableStateOf<FocusTarget>(FocusTarget.Menu(MainSection.HOME)) }
     var detail by remember(connection) { mutableStateOf<CollectionDetail?>(null) }
     var lastHomeKey by remember { mutableStateOf<String?>(null) }
+    var homeGrid by remember { mutableStateOf<HomeRowModel?>(null) }
 
     val catalog = remember(connection) { connection?.let { CatalogState(it) } }
     val libraryGridState = remember(connection) { LazyGridState() }
@@ -150,7 +156,12 @@ fun MusicAppRoot(playback: PlaybackSession) {
         val current = connection
         if (current != null && !editingConnection) {
             requestFocus(FocusTarget.Menu(section))
-            catalog?.refresh()
+            // Carga una sola vez al abrir la app (o al conectar); volver a
+            // Inicio no recarga.
+            val cat = catalog
+            if (cat != null && !cat.loaded && !cat.loading) {
+                cat.refresh()
+            }
         }
     }
 
@@ -199,7 +210,7 @@ fun MusicAppRoot(playback: PlaybackSession) {
             else -> {
                 val state = catalog
                 if (state != null) {
-                    BackHandler(enabled = detail != null || section != MainSection.HOME) {
+                    BackHandler(enabled = detail != null || section != MainSection.HOME || homeGrid != null) {
                         when {
                             detail != null -> {
                                 detail = null
@@ -208,6 +219,14 @@ fun MusicAppRoot(playback: PlaybackSession) {
                             section != MainSection.HOME -> {
                                 section = MainSection.HOME
                                 requestFocus(FocusTarget.Home(homeFocusKey))
+                            }
+                            homeGrid != null -> {
+                                val grid = homeGrid
+                                homeGrid = null
+                                if (grid != null) {
+                                    // "Atrás" vuelve a la tarjeta "+" de esa fila.
+                                    requestFocus(FocusTarget.Home(plusCardKey(grid.kind)))
+                                }
                             }
                         }
                     }
@@ -268,6 +287,19 @@ fun MusicAppRoot(playback: PlaybackSession) {
                             playerReturnTarget = FocusTarget.Detail(lastHomeKey)
                             showPlayer = true
                             requestFocus(FocusTarget.Player("play"))
+                        },
+                        homeGrid = homeGrid,
+                        onCloseHomeGrid = {
+                            val grid = homeGrid
+                            homeGrid = null
+                            if (grid != null) {
+                                requestFocus(FocusTarget.Home(plusCardKey(grid.kind)))
+                            }
+                        },
+                        onOpenGrid = { row -> homeGrid = row },
+                        onRefreshLibrary = {
+                            val cat = catalog
+                            if (cat != null) scope.launch { cat.refresh() }
                         }
                     )
                 }
