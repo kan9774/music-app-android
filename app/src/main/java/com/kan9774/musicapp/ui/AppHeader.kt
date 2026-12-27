@@ -28,7 +28,7 @@ fun AppHeader(modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Image(
-            painter = painterResource(R.mipmap.ic_launcher),
+            painter = painterResource(R.drawable.app_icon),
             contentDescription = "Music-App",
             modifier = Modifier.size(32.dp)
         )

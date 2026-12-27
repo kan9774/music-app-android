@@ -37,6 +37,7 @@ import com.kan9774.musicapp.ui.AppSurface
 import com.kan9774.musicapp.ui.AppText
 import com.kan9774.musicapp.ui.CollectionDetail
 import com.kan9774.musicapp.ui.ConnectionScreen
+import com.kan9774.musicapp.ui.CrashScreen
 import com.kan9774.musicapp.ui.FocusRequest
 import com.kan9774.musicapp.ui.FocusTarget
 import com.kan9774.musicapp.ui.HomeRowModel
@@ -50,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var playback: PlaybackSession
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashReporter.install(applicationContext)
         super.onCreate(savedInstanceState)
         playback = PlaybackSession(applicationContext)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -59,6 +61,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val accent = AppSettingsStore.loadAccent(this)
+            var crashDetail by remember { mutableStateOf(CrashReporter.load(this)) }
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     background = AppBackground,
@@ -70,7 +73,20 @@ class MainActivity : ComponentActivity() {
                     error = AppError
                 )
             ) {
-                MusicAppRoot(playback)
+                CompositionLocalProvider(LocalAccent provides accent.color) {
+                    val detail = crashDetail
+                    if (detail != null) {
+                        CrashScreen(
+                            detail = detail,
+                            onContinue = {
+                                CrashReporter.clear(this)
+                                crashDetail = null
+                            }
+                        )
+                    } else {
+                        MusicAppRoot(playback)
+                    }
+                }
             }
         }
     }
