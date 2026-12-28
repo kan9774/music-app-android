@@ -26,7 +26,9 @@ enum class TvIcon {
     SHUFFLE,
     REPEAT,
     BACK,
-    MUSIC
+    MUSIC,
+    SEARCH,
+    CLOSE
 }
 
 /** Íconos vectoriales mínimos dibujados con Canvas, sin dependencias extra. */
@@ -204,6 +206,16 @@ private fun DrawScope.drawIcon(icon: TvIcon, tint: Color) {
             drawLine(tint, pt(0.38f, 0.2f), pt(0.74f, 0.14f), stroke, StrokeCap.Round)
             drawCircle(tint, radius = s * 0.13f, center = pt(0.27f, 0.74f), style = line)
             drawCircle(tint, radius = s * 0.13f, center = pt(0.63f, 0.66f), style = line)
+        }
+
+        TvIcon.SEARCH -> {
+            drawCircle(tint, radius = s * 0.26f, center = pt(0.43f, 0.43f), style = line)
+            drawLine(tint, pt(0.62f, 0.62f), pt(0.86f, 0.86f), stroke, StrokeCap.Round)
+        }
+
+        TvIcon.CLOSE -> {
+            drawLine(tint, pt(0.24f, 0.24f), pt(0.76f, 0.76f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.76f, 0.24f), pt(0.24f, 0.76f), stroke, StrokeCap.Round)
         }
     }
 }

@@ -137,7 +137,10 @@ fun DetailScreen(
                         track = track,
                         focusRequester = requester,
                         onFocused = { selected = track.id },
-                        onClick = { selected = track.id }
+                        onClick = {
+                            selected = track.id
+                            onPlay(detail.tracks, track.id, false)
+                        }
                     )
                 }
             }

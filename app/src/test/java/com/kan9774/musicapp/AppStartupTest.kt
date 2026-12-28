@@ -3,8 +3,10 @@ package com.kan9774.musicapp
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -68,7 +70,9 @@ class AppStartupTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Music-App").assertIsDisplayed()
-            composeRule.onNodeWithText("Inicio").assertIsDisplayed()
+            // En celular "Inicio" aparece como título grande y como pestaña inferior.
+            composeRule.onAllNodesWithText("Inicio").assertCountEquals(2)
+            composeRule.onAllNodesWithText("Inicio")[0].assertIsDisplayed()
         }
     }
 

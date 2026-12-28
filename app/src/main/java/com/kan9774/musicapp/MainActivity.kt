@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
 import androidx.media3.common.Player
 import com.kan9774.musicapp.catalog.CatalogState
 import com.kan9774.musicapp.data.AppSettingsStore
@@ -49,6 +50,7 @@ import com.kan9774.musicapp.ui.MainScaffold
 import com.kan9774.musicapp.ui.MainSection
 import com.kan9774.musicapp.ui.PlayerScreen
 import com.kan9774.musicapp.ui.plusCardKey
+import com.kan9774.musicapp.ui.mobile.MobileMusicAppRoot
 
 class MainActivity : ComponentActivity() {
     private lateinit var playback: PlaybackSession
@@ -57,6 +59,18 @@ class MainActivity : ComponentActivity() {
         CrashReporter.install(applicationContext)
         super.onCreate(savedInstanceState)
         playback = PlaybackSession(applicationContext)
+        val tv = isTelevision()
+        if (!tv) {
+            // Interfaz de celular: dibujar detrás de las barras del sistema y la cámara,
+            // con íconos claros sobre el fondo casi negro.
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -80,7 +94,7 @@ class MainActivity : ComponentActivity() {
                 // reproducción activa (también durante la carga del siguiente tema).
                 val keepScreenOn = playback.state.isPlaying || playback.state.isBuffering
                 LaunchedEffect(keepScreenOn) {
-                    if (isTelevision()) {
+                    if (tv) {
                         if (keepScreenOn) {
                             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         } else {
@@ -98,8 +112,10 @@ class MainActivity : ComponentActivity() {
                                 crashDetail = null
                             }
                         )
-                    } else {
+                    } else if (tv) {
                         MusicAppRoot(playback)
+                    } else {
+                        MobileMusicAppRoot(playback)
                     }
                 }
             }

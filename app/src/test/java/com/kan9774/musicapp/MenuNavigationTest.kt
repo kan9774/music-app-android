@@ -3,6 +3,7 @@ package com.kan9774.musicapp
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,10 +43,14 @@ class MenuNavigationTest {
             ComponentName(app, PlaybackService::class.java),
             null
         )
+        // Este test cubre la navegación del menú lateral de Android TV.
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
     }
 
     @After
     fun tearDown() {
+        val app = context as Application
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, false)
         ConnectionStore.clear(context)
         CrashReporter.clear(context)
     }
