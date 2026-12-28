@@ -1,9 +1,9 @@
 package com.kan9774.musicapp.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,8 +30,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -77,16 +75,12 @@ fun TvFocusCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
-    val scale by animateFloatAsState(if (focused) 1.015f else 1f, label = "cardScale")
+    // Sin animación de escala: el foco no cambia el tamaño ni la posición de la
+    // tarjeta y las portadas no tiemblan.
     var cardModifier = modifier
         .onFocusChanged { state ->
             focused = state.isFocused
             if (state.isFocused) onFocused()
-        }
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            transformOrigin = TransformOrigin.Center
         }
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .clip(shape)
@@ -115,11 +109,11 @@ fun TvIconButton(
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
     onFocused: () -> Unit = {},
-    outerBorder: Boolean = true
+    outerBorder: Boolean = true,
+    keepFocusWhenDisabled: Boolean = false
 ) {
     var focused by remember { mutableStateOf(false) }
     val accentColor = LocalAccent.current
-    val scale by animateFloatAsState(if (focused) 1.08f else 1f, label = "iconBtnScale")
     val background = when {
         accent && focused -> lerp(accentColor, Color.White, 0.18f)
         accent -> accentColor
@@ -136,11 +130,6 @@ fun TvIconButton(
             focused = state.isFocused
             if (state.isFocused) onFocused()
         }
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            transformOrigin = TransformOrigin.Center
-        }
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .size(size)
         .clip(CircleShape)
@@ -154,7 +143,13 @@ fun TvIconButton(
             },
             shape = CircleShape
         )
-        .clickable(enabled = enabled, onClick = onClick)
+        .then(
+            when {
+                enabled -> Modifier.clickable(onClick = onClick)
+                keepFocusWhenDisabled -> Modifier.focusable()
+                else -> Modifier
+            }
+        )
     Box(modifier = buttonModifier, contentAlignment = Alignment.Center) {
         TvIconView(
             icon = icon,
@@ -222,15 +217,9 @@ fun TvTextField(
     var focused by remember { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val accent = LocalAccent.current
-    val scale by animateFloatAsState(if (focused) 1.02f else 1f, label = "fieldScale")
 
     var fieldModifier = modifier
         .fillMaxWidth()
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            transformOrigin = TransformOrigin.Center
-        }
         .onFocusChanged { focused = it.isFocused }
         .onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown) {

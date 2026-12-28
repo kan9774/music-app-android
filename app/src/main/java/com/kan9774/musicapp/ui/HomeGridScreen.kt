@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,12 +34,30 @@ fun HomeGridScreen(
     row: HomeRowModel,
     focusRequest: FocusRequest?,
     onBack: () -> Unit,
-    onOpenCollection: (CollectionDetail) -> Unit
+    onOpenCollection: (CollectionDetail) -> Unit,
+    onFocusKey: (String) -> Unit = {}
 ) {
     val requesters = remember { HashMap<String, FocusRequester>() }
     val backRequester = remember { FocusRequester() }
     val gridState = remember { LazyGridState() }
     val items = remember(row) { row.cards.filter { it.key != plusCardKey(it.kind) } }
+
+    LaunchedEffect(focusRequest, items) {
+        val target = focusRequest?.target
+        if (target is FocusTarget.Grid) {
+            val key = gridInitialFocusKey(items, target.key)
+            if (key != null) {
+                val index = items.indexOfFirst { it.key == key }
+                if (target.key != null && index > 0) {
+                    gridState.scrollToItem(index)
+                }
+                val requester = requesters.getOrPut(key) { FocusRequester() }
+                requestFocusWhenReady(requester)
+            } else {
+                requestFocusWhenReady(backRequester)
+            }
+        }
+    }
 
     BackHandler { onBack() }
 
@@ -77,7 +96,7 @@ fun HomeGridScreen(
                     requesters = requesters,
                     onOpenCollection = onOpenCollection,
                     onOpenGrid = { },
-                    onFocused = { }
+                    onFocused = { onFocusKey(card.key) }
                 )
             }
         }

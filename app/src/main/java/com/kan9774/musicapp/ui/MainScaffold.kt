@@ -14,6 +14,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.Track
@@ -47,8 +54,14 @@ fun MainScaffold(
     homeGrid: HomeRowModel?,
     onCloseHomeGrid: () -> Unit,
     onOpenGrid: (HomeRowModel) -> Unit,
-    onRefreshLibrary: () -> Unit
+    onRefreshLibrary: () -> Unit,
+    onGridFocus: (String) -> Unit,
+    onHomeFocus: (String) -> Unit,
+    onFocusMenu: () -> Unit,
+    onFocusNowPlaying: () -> Unit,
+    onNowPlayingUp: () -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -65,27 +78,46 @@ fun MainScaffold(
                     focusRequest = focusRequest
                 )
                 Spacer(modifier = Modifier.width(24.dp))
-                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .onPreviewKeyEvent { event ->
+                            // Izquierda navega dentro del contenido; en el borde izquierdo
+                            // (o si no hay destino interno) pasa al menú lateral.
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft) {
+                                if (focusManager.moveFocus(FocusDirection.Left)) {
+                                    true
+                                } else {
+                                    onFocusMenu()
+                                    true
+                                }
+                            } else {
+                                false
+                            }
+                        }
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
                     ) {
-                        if (homeGrid != null) {
-                            HomeGridScreen(
-                                config = config,
-                                row = homeGrid,
-                                focusRequest = focusRequest,
-                                onBack = onCloseHomeGrid,
-                                onOpenCollection = onOpenCollection
-                            )
-                        } else if (detail != null) {
+                        if (detail != null) {
                             DetailScreen(
                                 config = config,
                                 detail = detail,
                                 focusRequest = focusRequest,
                                 onBack = onCloseDetail,
                                 onPlay = onPlayDetail
+                            )
+                        } else if (homeGrid != null) {
+                            HomeGridScreen(
+                                config = config,
+                                row = homeGrid,
+                                focusRequest = focusRequest,
+                                onBack = onCloseHomeGrid,
+                                onOpenCollection = onOpenCollection,
+                                onFocusKey = onGridFocus
                             )
                         } else {
                             when (section) {
@@ -94,7 +126,9 @@ fun MainScaffold(
                                     catalog = catalog,
                                     focusRequest = focusRequest,
                                     onOpenCollection = onOpenCollection,
-                                    onOpenGrid = onOpenGrid
+                                    onOpenGrid = onOpenGrid,
+                                    onFocusNowPlaying = onFocusNowPlaying,
+                                    onFocusKey = onHomeFocus
                                 )
 
                                 MainSection.LIBRARY -> LibraryScreen(
@@ -128,7 +162,8 @@ fun MainScaffold(
                         focusRequest = focusRequest,
                         onPrev = { playback.previous() },
                         onTogglePlayPause = { playback.togglePlayPause() },
-                        onNext = { playback.next() }
+                        onNext = { playback.next() },
+                        onNavigateUp = onNowPlayingUp
                     )
                 }
             }

@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,6 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,11 +51,13 @@ fun HomeScreen(
     catalog: CatalogState,
     focusRequest: FocusRequest?,
     onOpenCollection: (CollectionDetail) -> Unit,
-    onOpenGrid: (HomeRowModel) -> Unit
+    onOpenGrid: (HomeRowModel) -> Unit,
+    onFocusNowPlaying: () -> Unit,
+    onFocusKey: (String) -> Unit
 ) {
     val requesters = remember { HashMap<String, FocusRequester>() }
     val cardBringIntoView = remember { HashMap<String, BringIntoViewRequester>() }
-    val sectionBringIntoView = remember { HashMap<HomeRowKind, BringIntoViewRequester>() }
+    val rowMemory = remember { mutableStateMapOf<HomeRowKind, String>() }
     val retryFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var rows by remember {
@@ -89,6 +97,18 @@ fun HomeScreen(
     LaunchedEffect(catalog.error, catalog.tracks.isEmpty()) {
         if (catalog.error != null && catalog.tracks.isEmpty()) {
             requestFocusWhenReady(retryFocus)
+        }
+    }
+
+    fun moveVertical(fromKind: HomeRowKind, fromKey: String, direction: HomeVerticalDirection) {
+        val allRows = displayedRows ?: return
+        when (val target = homeVerticalTarget(allRows, fromKind, fromKey, direction, rowMemory)) {
+            is HomeMoveTarget.Card -> {
+                val requester = requesters.getOrPut(target.key) { FocusRequester() }
+                scope.launch { requestFocusWhenReady(requester) }
+            }
+            HomeMoveTarget.NowPlaying -> onFocusNowPlaying()
+            HomeMoveTarget.None -> Unit
         }
     }
 
@@ -139,14 +159,10 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     visibleRows.forEach { row ->
-                        val sectionRequester = sectionBringIntoView.getOrPut(row.kind) {
-                            BringIntoViewRequester()
-                        }
                         val horizontalState = remember(row.kind) { ScrollState(0) }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .bringIntoViewRequester(sectionRequester)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -190,12 +206,27 @@ fun HomeScreen(
                                         onOpenCollection = onOpenCollection,
                                         onOpenGrid = { onOpenGrid(fullRow) },
                                         onFocused = {
-                                            // La fila enfocada (título incluido) y la tarjeta
-                                            // entera quedan visibles dentro de la pantalla.
+                                            rowMemory[card.kind] = card.key
+                                            onFocusKey(card.key)
+                                            // Un único bringIntoView: desplaza a la vez la fila
+                                            // horizontal y la columna vertical, sin doble salto.
                                             scope.launch {
                                                 bringRequester.bringIntoView()
-                                                sectionRequester.bringIntoView()
                                             }
+                                        },
+                                        onMoveUp = {
+                                            moveVertical(
+                                                card.kind,
+                                                card.key,
+                                                HomeVerticalDirection.UP
+                                            )
+                                        },
+                                        onMoveDown = {
+                                            moveVertical(
+                                                card.kind,
+                                                card.key,
+                                                HomeVerticalDirection.DOWN
+                                            )
                                         },
                                         modifier = Modifier.bringIntoViewRequester(bringRequester)
                                     )
@@ -230,10 +261,33 @@ fun HomeCard(
     onOpenCollection: (CollectionDetail) -> Unit,
     onOpenGrid: () -> Unit,
     onFocused: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null
 ) {
     val requester = requesters.getOrPut(card.key) { FocusRequester() }
     val isPlus = card.key == plusCardKey(card.kind)
+    val navigationModifier = if (onMoveUp != null || onMoveDown != null) {
+        Modifier.onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown) {
+                when (event.key) {
+                    Key.DirectionUp -> {
+                        onMoveUp?.invoke()
+                        true
+                    }
+                    Key.DirectionDown -> {
+                        onMoveDown?.invoke()
+                        true
+                    }
+                    else -> false
+                }
+            } else {
+                false
+            }
+        }
+    } else {
+        Modifier
+    }
     TvFocusCard(
         onClick = {
             if (isPlus) {
@@ -251,7 +305,9 @@ fun HomeCard(
         },
         focusRequester = requester,
         onFocused = { onFocused(card.key) },
-        modifier = modifier.width(if (card.kind == HomeRowKind.LISTS) 220.dp else 150.dp)
+        modifier = modifier
+            .width(if (card.kind == HomeRowKind.LISTS) 220.dp else 150.dp)
+            .then(navigationModifier)
     ) { isFocused ->
         if (isPlus) {
             // La tarjeta "+" no es una lista vacía: no muestra portada ni cantidad de temas.

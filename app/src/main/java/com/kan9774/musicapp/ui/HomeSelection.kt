@@ -32,6 +32,54 @@ data class HomeRowModel(
 
 fun plusCardKey(kind: HomeRowKind): String = "plus:${kind.name}"
 
+enum class HomeVerticalDirection { UP, DOWN }
+
+sealed interface HomeMoveTarget {
+    data class Card(val key: String) : HomeMoveTarget
+    data object NowPlaying : HomeMoveTarget
+    data object None : HomeMoveTarget
+}
+
+/** Primera tarjeta enfocada al entrar a "ver todos": la pedida o la primera. */
+fun gridInitialFocusKey(items: List<HomeCardModel>, requestedKey: String?): String? =
+    requestedKey?.takeIf { key -> items.any { it.key == key } }
+        ?: items.firstOrNull()?.key
+
+/**
+ * Destino al subir o bajar entre las filas de Inicio. Se mueve exactamente una
+ * fila (nunca salta) y no usa la búsqueda espacial de Compose, que podía elegir
+ * una tarjeta a la derecha. Cada fila recuerda su última tarjeta enfocada; si
+ * todavía no tiene memoria se conserva la posición de columna (acotada).
+ */
+fun homeVerticalTarget(
+    rows: List<HomeRowModel>,
+    fromKind: HomeRowKind,
+    fromKey: String,
+    direction: HomeVerticalDirection,
+    lastFocusedByRow: Map<HomeRowKind, String>
+): HomeMoveTarget {
+    val fromIndex = rows.indexOfFirst { it.kind == fromKind }
+    if (fromIndex < 0) return HomeMoveTarget.None
+    val targetIndex = fromIndex + if (direction == HomeVerticalDirection.DOWN) 1 else -1
+    if (targetIndex < 0) return HomeMoveTarget.None
+    if (targetIndex >= rows.size) {
+        return if (direction == HomeVerticalDirection.DOWN) {
+            HomeMoveTarget.NowPlaying
+        } else {
+            HomeMoveTarget.None
+        }
+    }
+    val fromRow = rows[fromIndex]
+    val targetRow = rows[targetIndex]
+    if (targetRow.cards.isEmpty()) return HomeMoveTarget.None
+    val remembered = lastFocusedByRow[targetRow.kind]
+        ?.takeIf { key -> targetRow.cards.any { it.key == key } }
+    if (remembered != null) return HomeMoveTarget.Card(remembered)
+    val currentColumn = fromRow.cards.indexOfFirst { it.key == fromKey }.coerceAtLeast(0)
+    val column = currentColumn.coerceAtMost(targetRow.cards.lastIndex)
+    return HomeMoveTarget.Card(targetRow.cards[column].key)
+}
+
 /**
  * Cache de las filas ya armadas para el catálogo actual. Se conserva mientras la
  * Activity se recrea o se navega a otra pantalla, así Inicio no vuelve a agrupar

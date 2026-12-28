@@ -29,6 +29,7 @@ sealed interface FocusTarget {
     data class Library(val trackId: String?) : FocusTarget
     data class Settings(val key: String?) : FocusTarget
     data class Detail(val key: String?) : FocusTarget
+    data class Grid(val key: String?) : FocusTarget
     data class Player(val key: String) : FocusTarget
     data object NowPlaying : FocusTarget
 }

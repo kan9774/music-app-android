@@ -1,11 +1,14 @@
 package com.kan9774.musicapp
 
 import android.Manifest
+import android.app.UiModeManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -73,6 +76,18 @@ class MainActivity : ComponentActivity() {
                     error = AppError
                 )
             ) {
+                // En Android TV mantener la pantalla encendida solo mientras haya
+                // reproducción activa (también durante la carga del siguiente tema).
+                val keepScreenOn = playback.state.isPlaying || playback.state.isBuffering
+                LaunchedEffect(keepScreenOn) {
+                    if (isTelevision()) {
+                        if (keepScreenOn) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
+                }
                 CompositionLocalProvider(LocalAccent provides accent.color) {
                     val detail = crashDetail
                     if (detail != null) {
@@ -89,6 +104,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun isTelevision(): Boolean {
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+        ) {
+            return true
+        }
+        val uiMode = getSystemService(UI_MODE_SERVICE) as? UiModeManager ?: return false
+        return uiMode.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -152,7 +177,9 @@ fun MusicAppRoot(playback: PlaybackSession) {
     var focusRequest by remember { mutableStateOf<FocusRequest?>(null) }
     var playerReturnTarget by remember { mutableStateOf<FocusTarget>(FocusTarget.Menu(MainSection.HOME)) }
     var detail by remember(connection) { mutableStateOf<CollectionDetail?>(null) }
+    var detailFromGrid by remember { mutableStateOf(false) }
     var lastHomeKey by remember { mutableStateOf<String?>(null) }
+    var lastGridKey by remember { mutableStateOf<String?>(null) }
     var homeGrid by remember { mutableStateOf<HomeRowModel?>(null) }
 
     val catalog = remember(connection) { connection?.let { CatalogState(it) } }
@@ -161,6 +188,14 @@ fun MusicAppRoot(playback: PlaybackSession) {
     fun requestFocus(target: FocusTarget) {
         focusNonce++
         focusRequest = FocusRequest(target, focusNonce)
+    }
+
+    fun currentContentFocus(): FocusTarget = when {
+        detail != null -> FocusTarget.Detail(lastHomeKey)
+        homeGrid != null -> FocusTarget.Grid(lastGridKey)
+        section == MainSection.HOME -> FocusTarget.Home(homeFocusKey)
+        section == MainSection.LIBRARY -> FocusTarget.Library(libraryFocusId)
+        else -> FocusTarget.Settings(settingsFocusKey)
     }
 
     DisposableEffect(playback) {
@@ -229,8 +264,14 @@ fun MusicAppRoot(playback: PlaybackSession) {
                     BackHandler(enabled = detail != null || section != MainSection.HOME || homeGrid != null) {
                         when {
                             detail != null -> {
+                                val fromGrid = detailFromGrid
                                 detail = null
-                                requestFocus(FocusTarget.Home(lastHomeKey))
+                                detailFromGrid = false
+                                if (fromGrid) {
+                                    requestFocus(FocusTarget.Grid(lastGridKey))
+                                } else {
+                                    requestFocus(FocusTarget.Home(lastHomeKey))
+                                }
                             }
                             section != MainSection.HOME -> {
                                 section = MainSection.HOME
@@ -253,7 +294,11 @@ fun MusicAppRoot(playback: PlaybackSession) {
                         playback = playback,
                         section = section,
                         onSelectSection = { newSection ->
+                            detail = null
+                            detailFromGrid = false
+                            homeGrid = null
                             section = newSection
+                            if (newSection == MainSection.HOME) homeFocusKey = lastHomeKey
                             requestFocus(FocusTarget.Menu(newSection))
                         },
                         accent = accent,
@@ -285,11 +330,23 @@ fun MusicAppRoot(playback: PlaybackSession) {
                         },
                         detail = detail,
                         onCloseDetail = {
+                            val fromGrid = detailFromGrid
                             detail = null
-                            requestFocus(FocusTarget.Home(lastHomeKey))
+                            detailFromGrid = false
+                            if (fromGrid) {
+                                requestFocus(FocusTarget.Grid(lastGridKey))
+                            } else {
+                                requestFocus(FocusTarget.Home(lastHomeKey))
+                            }
                         },
                         onOpenCollection = { opened ->
-                            lastHomeKey = opened.key
+                            val fromGrid = homeGrid != null
+                            if (fromGrid) {
+                                lastGridKey = opened.key
+                            } else {
+                                lastHomeKey = opened.key
+                            }
+                            detailFromGrid = fromGrid
                             detail = opened
                             requestFocus(FocusTarget.Detail(opened.key))
                         },
@@ -312,11 +369,20 @@ fun MusicAppRoot(playback: PlaybackSession) {
                                 requestFocus(FocusTarget.Home(plusCardKey(grid.kind)))
                             }
                         },
-                        onOpenGrid = { row -> homeGrid = row },
+                        onOpenGrid = { row ->
+                            homeGrid = row
+                            lastGridKey = null
+                            requestFocus(FocusTarget.Grid(null))
+                        },
                         onRefreshLibrary = {
                             val cat = catalog
                             if (cat != null) scope.launch { cat.refresh() }
-                        }
+                        },
+                        onGridFocus = { key -> lastGridKey = key },
+                        onHomeFocus = { key -> homeFocusKey = key },
+                        onFocusMenu = { requestFocus(FocusTarget.Menu(section)) },
+                        onFocusNowPlaying = { requestFocus(FocusTarget.NowPlaying) },
+                        onNowPlayingUp = { requestFocus(currentContentFocus()) }
                     )
                 }
             }
