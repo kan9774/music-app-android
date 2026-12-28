@@ -39,13 +39,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.widget.Toast
 import com.kan9774.musicapp.catalog.CatalogList
+import com.kan9774.musicapp.catalog.CatalogMemoryCache
 import com.kan9774.musicapp.ui.HomeRowKind
+import com.kan9774.musicapp.api.AccessClient
 import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.Track
 import com.kan9774.musicapp.catalog.CatalogState
 import com.kan9774.musicapp.data.AppSettingsStore
 import com.kan9774.musicapp.data.ConnectionStore
+import com.kan9774.musicapp.data.PendingAccessStore
 import com.kan9774.musicapp.playback.PlaybackSession
 import com.kan9774.musicapp.playback.PlaybackUiState
 import com.kan9774.musicapp.ui.AccentOption
@@ -57,7 +60,9 @@ import com.kan9774.musicapp.ui.LocalAccent
 import com.kan9774.musicapp.ui.PlayerCover
 import com.kan9774.musicapp.ui.TvIcon
 import com.kan9774.musicapp.ui.TvIconView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class MobileTab(val label: String, val icon: TvIcon) {
     HOME("Inicio", TvIcon.HOME),
@@ -81,10 +86,18 @@ sealed interface MobileRoute {
 }
 
 @Composable
-fun MobileMusicAppRoot(playback: PlaybackSession) {
+fun MobileMusicAppRoot(
+    playback: PlaybackSession,
+    inviteLink: String? = null,
+    onInviteConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     var connection by remember { mutableStateOf(ConnectionStore.load(context)) }
-    var editingConnection by remember { mutableStateOf(connection == null) }
+    var editingConnection by remember { mutableStateOf(false) }
+    var addingDevice by remember { mutableStateOf(false) }
+    var accessLink by remember { mutableStateOf<String?>(null) }
+    var pendingResume by remember { mutableStateOf(PendingAccessStore.load(context)) }
+    var profileName by remember(connection) { mutableStateOf<String?>(null) }
     var accent by remember { mutableStateOf(AppSettingsStore.loadAccent(context)) }
 
     val catalog = remember(connection) { connection?.let { CatalogState(it) } }
@@ -94,45 +107,106 @@ fun MobileMusicAppRoot(playback: PlaybackSession) {
         onDispose { }
     }
 
-    LaunchedEffect(connection, editingConnection) {
+    LaunchedEffect(inviteLink) {
+        val raw = inviteLink?.trim().orEmpty()
+        if (raw.isNotEmpty()) {
+            accessLink = raw
+            onInviteConsumed()
+        }
+    }
+
+    LaunchedEffect(connection) {
+        val current = connection
+        if (current != null) {
+            profileName = withContext(Dispatchers.IO) {
+                runCatching { AccessClient().fetchProfileMe(current).profileName }.getOrNull()
+            }
+        } else {
+            profileName = null
+        }
+    }
+
+    LaunchedEffect(connection, editingConnection, addingDevice, accessLink, pendingResume) {
         val current = connection
         val cat = catalog
-        if (current != null && !editingConnection && cat != null && !cat.loaded) {
+        val showAccess = addingDevice || accessLink != null || pendingResume != null
+        if (current != null && !editingConnection && !showAccess && cat != null && !cat.loaded) {
             cat.refresh()
         }
     }
 
+    fun replaceConnection(config: ConnectionConfig, newProfileName: String) {
+        val previous = connection
+        if (previous != null &&
+            (previous != config || (profileName != null && profileName != newProfileName))
+        ) {
+            playback.clearPlayback()
+            CatalogMemoryCache.clear()
+        }
+        ConnectionStore.save(context, config)
+        connection = config
+        editingConnection = false
+        addingDevice = false
+        accessLink = null
+        pendingResume = null
+        profileName = newProfileName.takeIf { it.isNotBlank() }
+    }
+
     CompositionLocalProvider(LocalAccent provides accent.color) {
         val current = connection
+        val showAccess = current == null || addingDevice || accessLink != null || pendingResume != null
         when {
-            current == null || editingConnection -> {
-                if (current != null) {
-                    BackHandler { editingConnection = false }
+            current == null && !editingConnection -> {
+                MobileAccessScreen(
+                    initialLink = accessLink,
+                    pendingResume = pendingResume,
+                    canCancel = false,
+                    onCancel = {},
+                    onApproved = ::replaceConnection
+                )
+            }
+
+            showAccess && current != null -> {
+                BackHandler {
+                    addingDevice = false
+                    accessLink = null
+                    pendingResume = null
                 }
+                MobileAccessScreen(
+                    initialLink = accessLink,
+                    pendingResume = pendingResume,
+                    canCancel = true,
+                    onCancel = {
+                        addingDevice = false
+                        accessLink = null
+                        pendingResume = null
+                    },
+                    onApproved = ::replaceConnection
+                )
+            }
+
+            current != null && editingConnection -> {
+                BackHandler { editingConnection = false }
                 ConnectionScreen(
                     initial = current,
-                    canCancel = current != null,
+                    canCancel = true,
                     onCancel = { editingConnection = false },
                     onConnected = { config ->
-                        val previous = connection
-                        ConnectionStore.save(context, config)
-                        if (previous != null && previous != config) {
-                            playback.clearPlayback()
-                        }
-                        connection = config
-                        editingConnection = false
+                        replaceConnection(config, profileName.orEmpty())
                     }
                 )
             }
 
             else -> {
                 val state = catalog
-                if (state != null) {
+                if (state != null && current != null) {
                     MobileApp(
                         config = current,
                         catalog = state,
                         playback = playback,
                         accent = accent,
+                        currentProfileName = profileName,
+                        onAddDevice = { addingDevice = true },
                         onAccentChange = { option ->
                             accent = option
                             AppSettingsStore.saveAccent(context, option)
@@ -151,6 +225,8 @@ fun MobileApp(
     catalog: CatalogState,
     playback: PlaybackSession,
     accent: AccentOption,
+    currentProfileName: String?,
+    onAddDevice: () -> Unit,
     onAccentChange: (AccentOption) -> Unit,
     onChangeConnection: () -> Unit
 ) {
@@ -301,6 +377,8 @@ fun MobileApp(
                             currentRoute == MobileRoute.Settings -> MobileSettingsScreen(
                                 config = config,
                                 accent = accent,
+                                currentProfileName = currentProfileName,
+                                onAddDevice = onAddDevice,
                                 onAccentChange = onAccentChange,
                                 onChangeConnection = onChangeConnection,
                                 onRefreshLibrary = { scope.launch { catalog.refresh() } },

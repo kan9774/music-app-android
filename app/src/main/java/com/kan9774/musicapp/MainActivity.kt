@@ -54,11 +54,13 @@ import com.kan9774.musicapp.ui.mobile.MobileMusicAppRoot
 
 class MainActivity : ComponentActivity() {
     private lateinit var playback: PlaybackSession
+    private val inviteLinkState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashReporter.install(applicationContext)
         super.onCreate(savedInstanceState)
         playback = PlaybackSession(applicationContext)
+        captureInviteIntent(intent)
         val tv = isTelevision()
         if (!tv) {
             // Interfaz de celular: dibujar detrás de las barras del sistema y la cámara,
@@ -115,10 +117,27 @@ class MainActivity : ComponentActivity() {
                     } else if (tv) {
                         MusicAppRoot(playback)
                     } else {
-                        MobileMusicAppRoot(playback)
+                        MobileMusicAppRoot(
+                            playback = playback,
+                            inviteLink = inviteLinkState.value,
+                            onInviteConsumed = { inviteLinkState.value = null }
+                        )
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (!isTelevision()) captureInviteIntent(intent)
+    }
+
+    private fun captureInviteIntent(intent: Intent?) {
+        val data = intent?.dataString?.trim().orEmpty()
+        if (data.startsWith("musicapp://invite", ignoreCase = true)) {
+            inviteLinkState.value = data
         }
     }
 

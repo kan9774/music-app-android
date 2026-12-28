@@ -82,6 +82,18 @@ object ApiUrls {
     fun listOrderUrl(host: String, port: Int, listId: Int): String =
         "${baseUrl(host, port)}$API_PREFIX/lists/$listId/order"
 
+    fun accessRequestUrl(host: String, port: Int): String =
+        "${baseUrl(host, port)}$API_PREFIX/access/request"
+
+    fun accessClaimUrl(host: String, port: Int): String =
+        "${baseUrl(host, port)}$API_PREFIX/access/claim"
+
+    fun profileMeUrl(host: String, port: Int): String =
+        "${baseUrl(host, port)}$API_PREFIX/profiles/me"
+
+    fun invitePageUrl(host: String, port: Int): String =
+        "${baseUrl(host, port)}/invite"
+
     fun trackAudioUrl(config: ConnectionConfig, trackId: String): String {
         val encodedId = encodePathSegment(trackId)
         return "${config.baseUrl}$API_PREFIX/tracks/$encodedId/audio"

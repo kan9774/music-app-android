@@ -57,7 +57,7 @@ class AppStartupTest {
     fun abreSinConexionYMuestraLaPantallaDeConexion() {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Conectar con la PC").assertIsDisplayed()
+            composeRule.onNodeWithText("Vincular este celular").assertIsDisplayed()
         }
     }
 
@@ -89,7 +89,7 @@ class AppStartupTest {
                 .assertIsDisplayed()
             composeRule.onNodeWithText("Continuar").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Conectar con la PC").assertIsDisplayed()
+            composeRule.onNodeWithText("Vincular este celular").assertIsDisplayed()
         }
         assertNull(CrashReporter.load(context))
     }

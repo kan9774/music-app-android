@@ -131,6 +131,8 @@ fun MobilePlaylistScreen(
         return
     }
 
+    val canEdit = list.canEdit
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -140,19 +142,21 @@ fun MobilePlaylistScreen(
         ) {
             MobileBackButton(onClick = onBack)
             Spacer(modifier = Modifier.weight(1f))
-            MobileIconButton(
-                icon = TvIcon.MORE,
-                contentDescription = "Opciones de la playlist",
-                onClick = { renaming = true },
-                size = 42.dp
-            )
-            MobileIconButton(
-                icon = TvIcon.TRASH,
-                contentDescription = "Eliminar playlist",
-                onClick = { deleting = true },
-                size = 42.dp,
-                tint = AppError
-            )
+            if (canEdit) {
+                MobileIconButton(
+                    icon = TvIcon.MORE,
+                    contentDescription = "Opciones de la playlist",
+                    onClick = { renaming = true },
+                    size = 42.dp
+                )
+                MobileIconButton(
+                    icon = TvIcon.TRASH,
+                    contentDescription = "Eliminar playlist",
+                    onClick = { deleting = true },
+                    size = 42.dp,
+                    tint = AppError
+                )
+            }
         }
 
         LazyColumn(
@@ -191,16 +195,58 @@ fun MobilePlaylistScreen(
                         color = MobileTextSecondary,
                         fontSize = 14.sp
                     )
+                    if (!canEdit) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Compartida · solo lectura",
+                            color = accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else if (list.sharedReadonly) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Compartida en solo lectura",
+                            color = accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        PlaylistActionPill(
-                            label = "Agregar temas",
-                            icon = TvIcon.PLUS,
-                            onClick = { actionError = null; message = null; adding = true }
-                        )
+                        if (canEdit) {
+                            PlaylistActionPill(
+                                label = "Agregar temas",
+                                icon = TvIcon.PLUS,
+                                onClick = { actionError = null; message = null; adding = true }
+                            )
+                            PlaylistActionPill(
+                                label = if (list.sharedReadonly) "Dejar de compartir" else "Compartir",
+                                icon = TvIcon.SETTINGS,
+                                onClick = {
+                                    if (!busy) {
+                                        busy = true
+                                        actionError = null
+                                        message = null
+                                        scope.launch {
+                                            runCatching {
+                                                catalog.setListShared(listId, !list.sharedReadonly)
+                                            }.onSuccess {
+                                                message = if (list.sharedReadonly) {
+                                                    "Se dejó de compartir."
+                                                } else {
+                                                    "Se compartió en solo lectura."
+                                                }
+                                            }.onFailure { actionError = writeErrorMessage(it) }
+                                            busy = false
+                                        }
+                                    }
+                                }
+                            )
+                        }
                         if (list.tracks.isNotEmpty()) {
                             Box(
                                 modifier = Modifier
@@ -243,7 +289,11 @@ fun MobilePlaylistScreen(
             if (list.tracks.isEmpty()) {
                 item(key = "empty") {
                     Text(
-                        text = "Esta playlist todavía no tiene temas. Usá \"Agregar temas\" o el menú ⋯ de cualquier tema.",
+                        text = if (canEdit) {
+                            "Esta playlist todavía no tiene temas. Usá \"Agregar temas\" o el menú ⋯ de cualquier tema."
+                        } else {
+                            "Esta playlist compartida todavía no tiene temas."
+                        },
                         color = MobileTextSecondary,
                         fontSize = 15.sp,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp)
@@ -254,8 +304,9 @@ fun MobilePlaylistScreen(
                     PlaylistTrackRow(
                         number = index + 1,
                         track = track,
-                        canMoveUp = index > 0 && !busy,
-                        canMoveDown = index < list.tracks.lastIndex && !busy,
+                        canEdit = canEdit,
+                        canMoveUp = canEdit && index > 0 && !busy,
+                        canMoveDown = canEdit && index < list.tracks.lastIndex && !busy,
                         onPlay = { onPlayTrack(list, track) },
                         onMoveUp = {
                             val ids = list.tracks.map { it.id }.toMutableList()
@@ -301,7 +352,7 @@ fun MobilePlaylistScreen(
         }
     }
 
-    if (renaming) {
+    if (renaming && canEdit) {
         RenamePlaylistDialog(
             initialName = list.title,
             onDismiss = { renaming = false },
@@ -318,7 +369,7 @@ fun MobilePlaylistScreen(
         )
     }
 
-    if (deleting) {
+    if (deleting && canEdit) {
         Dialog(onDismissRequest = { deleting = false }) {
             Column(
                 modifier = Modifier
@@ -476,6 +527,7 @@ private fun PlaylistActionPill(
 private fun PlaylistTrackRow(
     number: Int,
     track: Track,
+    canEdit: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onPlay: () -> Unit,
@@ -516,29 +568,31 @@ private fun PlaylistTrackRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        MobileIconButton(
-            icon = TvIcon.UP,
-            contentDescription = "Subir ${track.displayTitle}",
-            onClick = onMoveUp,
-            size = 32.dp,
-            enabled = canMoveUp,
-            tint = MobileTextSecondary
-        )
-        MobileIconButton(
-            icon = TvIcon.DOWN,
-            contentDescription = "Bajar ${track.displayTitle}",
-            onClick = onMoveDown,
-            size = 32.dp,
-            enabled = canMoveDown,
-            tint = MobileTextSecondary
-        )
-        MobileIconButton(
-            icon = TvIcon.TRASH,
-            contentDescription = "Quitar ${track.displayTitle}",
-            onClick = onRemove,
-            size = 32.dp,
-            tint = MobileTextSecondary
-        )
+        if (canEdit) {
+            MobileIconButton(
+                icon = TvIcon.UP,
+                contentDescription = "Subir ${track.displayTitle}",
+                onClick = onMoveUp,
+                size = 32.dp,
+                enabled = canMoveUp,
+                tint = MobileTextSecondary
+            )
+            MobileIconButton(
+                icon = TvIcon.DOWN,
+                contentDescription = "Bajar ${track.displayTitle}",
+                onClick = onMoveDown,
+                size = 32.dp,
+                enabled = canMoveDown,
+                tint = MobileTextSecondary
+            )
+            MobileIconButton(
+                icon = TvIcon.TRASH,
+                contentDescription = "Quitar ${track.displayTitle}",
+                onClick = onRemove,
+                size = 32.dp,
+                tint = MobileTextSecondary
+            )
+        }
         MobileTrackOverflowMenu(
             trackTitle = track.displayTitle,
             onAddToQueue = onAddToQueue,
@@ -1084,17 +1138,18 @@ fun AddToPlaylistDialog(
                                 .padding(vertical = 11.dp)
                         )
                     }
-                    if (catalog.lists.isEmpty()) {
+                    val editableLists = catalog.lists.filter { it.canEdit }
+                    if (editableLists.isEmpty()) {
                         item(key = "empty") {
                             Text(
-                                text = "Todavía no hay playlists.",
+                                text = "Todavía no hay playlists propias.",
                                 color = MobileTextSecondary,
                                 fontSize = 14.sp,
                                 modifier = Modifier.padding(vertical = 10.dp)
                             )
                         }
                     }
-                    items(catalog.lists, key = { it.id }) { list ->
+                    items(editableLists, key = { it.id }) { list ->
                         val isBusy = addingTo == list.id
                         Row(
                             modifier = Modifier

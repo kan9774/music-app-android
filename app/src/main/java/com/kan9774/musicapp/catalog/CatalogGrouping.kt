@@ -18,7 +18,9 @@ data class CatalogList(
     val tracks: List<Track>,
     val etag: String? = null,
     val revision: Int? = null,
-    val trackCount: Int? = null
+    val trackCount: Int? = null,
+    val sharedReadonly: Boolean = false,
+    val canEdit: Boolean = true
 )
 
 /**

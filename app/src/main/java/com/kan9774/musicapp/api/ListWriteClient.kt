@@ -102,6 +102,17 @@ class ListWriteClient(
         return decode { ApiParser.parseUserList(response.body) }
     }
 
+    fun setSharedReadonly(id: Int, shared: Boolean, etag: String?): UserList {
+        val body = JSONObject().put("shared_readonly", shared).toString()
+        val response = request(
+            "PATCH",
+            ApiUrls.listUrl(config.host, config.port, id),
+            body,
+            etag
+        )
+        return decode { ApiParser.parseUserList(response.body) }
+    }
+
     fun deleteList(id: Int, etag: String?) {
         request(
             "DELETE",

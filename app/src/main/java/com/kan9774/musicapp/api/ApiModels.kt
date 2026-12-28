@@ -49,7 +49,9 @@ data class UserList(
     val name: String,
     val trackCount: Int,
     val revision: Int? = null,
-    val etag: String? = null
+    val etag: String? = null,
+    val sharedReadonly: Boolean = false,
+    val canEdit: Boolean = true
 ) {
     val displayName: String
         get() = name.trim().ifEmpty { "Lista sin nombre" }
@@ -115,6 +117,34 @@ data class TracksPage(
 data class ApiErrorBody(
     val code: String?,
     val message: String?
+)
+
+data class AccessRequestResult(
+    val requestId: String,
+    val claimToken: String,
+    val status: String,
+    val deviceName: String,
+    val message: String?
+)
+
+data class AccessClaimResult(
+    val status: String,
+    val requestId: String,
+    val alreadyClaimed: Boolean,
+    val token: String?,
+    val deviceId: Int?,
+    val deviceName: String,
+    val profileName: String,
+    val profileRole: String
+)
+
+data class ProfileMe(
+    val profileId: Int?,
+    val profileName: String,
+    val role: String,
+    val isAdmin: Boolean,
+    val deviceName: String,
+    val legacyToken: Boolean
 )
 
 object ApiParser {
@@ -298,7 +328,9 @@ object ApiParser {
             name = name,
             trackCount = trackCount,
             revision = optInt(obj, "revision"),
-            etag = optString(obj, "etag")
+            etag = optString(obj, "etag"),
+            sharedReadonly = optBoolean(obj, "shared_readonly") ?: false,
+            canEdit = optBoolean(obj, "can_edit") ?: true
         )
     }
 
@@ -323,6 +355,53 @@ object ApiParser {
             }
         }
         return result
+    }
+
+    fun parseAccessRequest(body: String): AccessRequestResult {
+        val json = parseObject(body)
+        val requestId = optString(json, "request_id")
+            ?: throw ApiParseException("Falta 'request_id'.")
+        val claimToken = optString(json, "claim_token")
+            ?: throw ApiParseException("Falta 'claim_token'.")
+        return AccessRequestResult(
+            requestId = requestId,
+            claimToken = claimToken,
+            status = optString(json, "status") ?: "pending",
+            deviceName = optString(json, "device_name").orEmpty(),
+            message = optString(json, "message")
+        )
+    }
+
+    fun parseAccessClaim(body: String): AccessClaimResult {
+        val json = parseObject(body)
+        val status = optString(json, "status")
+            ?: throw ApiParseException("Falta 'status'.")
+        val profile = json.optJSONObject("profile")
+        return AccessClaimResult(
+            status = status,
+            requestId = optString(json, "request_id").orEmpty(),
+            alreadyClaimed = optBoolean(json, "already_claimed") ?: false,
+            token = optString(json, "token"),
+            deviceId = optInt(json, "device_id"),
+            deviceName = optString(json, "device_name").orEmpty(),
+            profileName = profile?.let { optString(it, "name") }.orEmpty(),
+            profileRole = profile?.let { optString(it, "role") }.orEmpty()
+        )
+    }
+
+    fun parseProfileMe(body: String): ProfileMe {
+        val json = parseObject(body)
+        val profile = json.optJSONObject("profile")
+            ?: throw ApiParseException("Falta el objeto 'profile'.")
+        val device = json.optJSONObject("device")
+        return ProfileMe(
+            profileId = optInt(profile, "id"),
+            profileName = optString(profile, "name").orEmpty(),
+            role = optString(profile, "role").orEmpty(),
+            isAdmin = optBoolean(profile, "is_admin") ?: false,
+            deviceName = device?.let { optString(it, "name") }.orEmpty(),
+            legacyToken = optBoolean(json, "legacy_token") ?: false
+        )
     }
 
     fun parseApiError(body: String?): ApiErrorBody? {

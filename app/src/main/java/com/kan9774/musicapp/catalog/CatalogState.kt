@@ -149,7 +149,9 @@ class CatalogState(
                 tracks = orderedIds.mapNotNull { tracksById[it] },
                 etag = userList.etag,
                 revision = userList.revision,
-                trackCount = userList.trackCount
+                trackCount = userList.trackCount,
+                sharedReadonly = userList.sharedReadonly,
+                canEdit = userList.canEdit
             )
         }
         return CatalogSnapshot(allTracks, resolvedLists)
@@ -203,7 +205,9 @@ class CatalogState(
             tracks = emptyList(),
             etag = created.etag,
             revision = created.revision,
-            trackCount = created.trackCount
+            trackCount = created.trackCount,
+            sharedReadonly = created.sharedReadonly,
+            canEdit = created.canEdit
         )
         lists = (lists + newList).sortedWith { a, b -> CatalogGrouping.compareNatural(a.title, b.title) }
         persistSnapshot()
@@ -219,12 +223,34 @@ class CatalogState(
                     title = updated.displayName,
                     etag = updated.etag,
                     revision = updated.revision,
-                    trackCount = updated.trackCount
+                    trackCount = updated.trackCount,
+                    sharedReadonly = updated.sharedReadonly,
+                    canEdit = updated.canEdit
                 )
             } else {
                 list
             }
         }.sortedWith { a, b -> CatalogGrouping.compareNatural(a.title, b.title) }
+        persistSnapshot()
+    }
+
+    suspend fun setListShared(id: Int, shared: Boolean) {
+        val etag = listById(id)?.etag
+        val updated = mutate { writeClient.setSharedReadonly(id, shared, etag) }
+        lists = lists.map { list ->
+            if (list.id == id) {
+                list.copy(
+                    title = updated.displayName,
+                    etag = updated.etag,
+                    revision = updated.revision,
+                    trackCount = updated.trackCount,
+                    sharedReadonly = updated.sharedReadonly,
+                    canEdit = updated.canEdit
+                )
+            } else {
+                list
+            }
+        }
         persistSnapshot()
     }
 

@@ -198,6 +198,8 @@ fun MobileSearchScreen(
 fun MobileSettingsScreen(
     config: ConnectionConfig,
     accent: AccentOption,
+    currentProfileName: String?,
+    onAddDevice: () -> Unit,
     onAccentChange: (AccentOption) -> Unit,
     onChangeConnection: () -> Unit,
     onRefreshLibrary: () -> Unit,
@@ -283,6 +285,54 @@ fun MobileSettingsScreen(
         ) {
             Text(
                 text = "Actualizar biblioteca",
+                color = MobileText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Text(
+            text = "Perfil",
+            color = MobileTextSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MobileSurface)
+                .border(1.dp, MobileLine, RoundedCornerShape(12.dp))
+                .padding(14.dp)
+        ) {
+            Text(
+                text = "Perfil actual: ${currentProfileName?.takeIf { it.isNotBlank() } ?: "—"}",
+                color = MobileText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "El perfil lo decide la PC al aprobar este dispositivo.",
+                color = MobileTextSecondary,
+                fontSize = 12.sp
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .height(50.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MobileSurface)
+                .border(1.dp, MobileLine, RoundedCornerShape(12.dp))
+                .clickable(onClick = onAddDevice),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Agregar dispositivo / pegar invitación",
                 color = MobileText,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
