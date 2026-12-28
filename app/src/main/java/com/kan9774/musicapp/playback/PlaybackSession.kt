@@ -22,6 +22,7 @@ import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.LocalApiClient
 import com.kan9774.musicapp.api.Track
+import com.kan9774.musicapp.data.ConnectionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,9 +35,18 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import kotlin.random.Random
 
+data class QueueEntryUi(
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val isManual: Boolean,
+    val isCurrent: Boolean
+)
+
 data class PlaybackUiState(
     val connected: Boolean = false,
     val currentTrackId: String? = null,
+    val currentTrack: Track? = null,
     val title: String = "",
     val artist: String = "",
     val queueSize: Int = 0,
@@ -48,7 +58,8 @@ data class PlaybackUiState(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val errorMessage: String? = null,
     val hasNext: Boolean = false,
-    val hasPrevious: Boolean = false
+    val hasPrevious: Boolean = false,
+    val queueEntries: List<QueueEntryUi> = emptyList()
 )
 
 /**
@@ -115,6 +126,7 @@ class PlaybackSession(private val appContext: Context) {
     }
 
     fun release() {
+        persistQueue()
         pendingAction = null
         controller?.removeListener(listener)
         controller = null
@@ -123,22 +135,19 @@ class PlaybackSession(private val appContext: Context) {
         scope.cancel()
     }
 
-    private fun mediaItem(config: ConnectionConfig, track: Track): MediaItem {
-        val metadata = MediaMetadata.Builder()
-            .setTitle(track.displayTitle)
-            .setArtist(track.displayArtist)
-            .setAlbumTitle(track.album)
-            .apply {
-                if (track.hasCover != false) {
-                    setArtworkUri(Uri.parse(ApiUrls.trackCoverUrl(config, track.id, 300)))
-                }
-            }
-            .build()
-        return MediaItem.Builder()
-            .setMediaId(track.id)
-            .setUri(ApiUrls.trackAudioUrl(config, track.id))
-            .setMediaMetadata(metadata)
-            .build()
+    private fun persistQueue() {
+        val ctrl = controller ?: return
+        val config = ConnectionStore.load(appContext) ?: return
+        QueuePersistenceStore.saveFromPlayer(appContext, ctrl, config.queueConfigKey())
+    }
+
+    /** Manuales pendientes que hay que conservar al cambiar de álbum/lista/biblioteca. */
+    private fun pendingManualItems(ctrl: MediaController): List<MediaItem> {
+        if (ctrl.mediaItemCount <= 0) return emptyList()
+        val all = (0 until ctrl.mediaItemCount).map { ctrl.getMediaItemAt(it) }
+        val current = ctrl.currentMediaItemIndex
+        val upcoming = if (current in all.indices) all.drop(current + 1) else all
+        return upcoming.filter { mediaItemIsManual(it) }
     }
 
     /**
@@ -160,7 +169,15 @@ class PlaybackSession(private val appContext: Context) {
             val ctrl = controller
             if (ctrl != null) {
                 lastError = null
-                val items = plan.tracks.map { mediaItem(config, it) }
+                val pendingManual = pendingManualItems(ctrl)
+                val base = plan.tracks.map { playbackMediaItem(config, it, isManual = false) }
+                val items = if (pendingManual.isEmpty()) {
+                    base
+                } else {
+                    base.toMutableList().apply {
+                        addAll((plan.startIndex + 1).coerceAtMost(size), pendingManual)
+                    }
+                }
                 ctrl.setMediaItems(items, plan.startIndex, 0L)
                 ctrl.setPlayWhenReady(true)
                 ctrl.prepare()
@@ -207,12 +224,17 @@ class PlaybackSession(private val appContext: Context) {
             val ctrl = controller
             if (ctrl != null && generation == queueGeneration) {
                 lastError = null
+                val pendingManual = pendingManualItems(ctrl)
+                val base = plan.tracks.map { playbackMediaItem(config, it, isManual = false) }
+                val items = if (pendingManual.isEmpty()) {
+                    base
+                } else {
+                    base.toMutableList().apply {
+                        addAll((plan.startIndex + 1).coerceAtMost(size), pendingManual)
+                    }
+                }
                 ctrl.shuffleModeEnabled = shuffleActive
-                ctrl.setMediaItems(
-                    plan.tracks.map { mediaItem(config, it) },
-                    plan.startIndex,
-                    0L
-                )
+                ctrl.setMediaItems(items, plan.startIndex, 0L)
                 ctrl.setPlayWhenReady(true)
                 ctrl.prepare()
                 refresh()
@@ -225,6 +247,86 @@ class PlaybackSession(private val appContext: Context) {
         } else {
             action()
         }
+    }
+
+    /**
+     * Agrega un tema a mano. Suena antes que el resto del álbum o playlist:
+     * se inserta después del actual y de los manuales ya pendientes.
+     */
+    fun addToQueue(config: ConnectionConfig, track: Track) {
+        val action = {
+            val ctrl = controller
+            if (ctrl == null) {
+                connect()
+            } else {
+                lastError = null
+                val item = playbackMediaItem(config, track, isManual = true)
+                val hasCurrent = ctrl.currentMediaItem != null && ctrl.mediaItemCount > 0
+                if (!hasCurrent) {
+                    ctrl.setMediaItems(listOf(item), 0, 0L)
+                    ctrl.setPlayWhenReady(true)
+                    ctrl.prepare()
+                } else {
+                    var insertion = ctrl.currentMediaItemIndex + 1
+                    while (insertion < ctrl.mediaItemCount && mediaItemIsManual(ctrl.getMediaItemAt(insertion))) {
+                        insertion++
+                    }
+                    ctrl.addMediaItem(insertion.coerceAtMost(ctrl.mediaItemCount), item)
+                }
+                persistQueue()
+                refresh()
+            }
+        }
+        if (controller == null) {
+            pendingAction = action
+            connect()
+        } else {
+            action()
+        }
+    }
+
+    /** Quita un tema de la cola solo si está a continuación del actual. */
+    fun removeQueueIndex(index: Int) {
+        val ctrl = controller ?: return
+        if (index <= ctrl.currentMediaItemIndex || index !in 0 until ctrl.mediaItemCount) return
+        ctrl.removeMediaItem(index)
+        persistQueue()
+        refresh()
+    }
+
+    /** Reordena un tema pendiente una posición arriba (-1) o abajo (+1). */
+    fun moveQueueIndex(index: Int, direction: Int) {
+        val ctrl = controller ?: return
+        val count = ctrl.mediaItemCount
+        if (count <= 1) return
+        val items = (0 until count).map {
+            val item = ctrl.getMediaItemAt(it)
+            QueueItem(
+                track = Track(
+                    id = item.mediaId.orEmpty(),
+                    title = item.mediaMetadata.title?.toString().orEmpty(),
+                    artist = item.mediaMetadata.artist?.toString()
+                ),
+                isManual = mediaItemIsManual(item)
+            )
+        }
+        val current = ctrl.currentMediaItemIndex
+        val target = QueueLogic.swapTarget(items, current, index, direction) ?: return
+        val move = QueueLogic.moveUpcoming(items, current, index, target)
+        if (!move.changed) return
+        ctrl.moveMediaItem(move.from, move.to)
+        persistQueue()
+        refresh()
+    }
+
+    /** Reproduce un tema de la cola desde su índice actual. */
+    fun playQueueIndex(index: Int) {
+        val ctrl = controller ?: return
+        if (index !in 0 until ctrl.mediaItemCount) return
+        lastError = null
+        ctrl.seekTo(index, 0L)
+        ctrl.setPlayWhenReady(true)
+        refresh()
     }
 
     private fun loadRemainingPages(config: ConnectionConfig, startOffset: Int, generation: Int) {
@@ -254,7 +356,7 @@ class PlaybackSession(private val appContext: Context) {
             val existingIds = (0 until ctrl.mediaItemCount).mapNotNull { ctrl.getMediaItemAt(it).mediaId }
             val toAppend = QueueLogic.appendIds(existingIds, rest)
             if (toAppend.isNotEmpty()) {
-                ctrl.addMediaItems(toAppend.map { mediaItem(config, it) })
+                ctrl.addMediaItems(toAppend.map { playbackMediaItem(config, it, isManual = false) })
                 refresh()
             }
         }
@@ -368,6 +470,7 @@ class PlaybackSession(private val appContext: Context) {
             stop()
             clearMediaItems()
         }
+        QueuePersistenceStore.clear(appContext)
         refresh()
     }
 
@@ -388,13 +491,44 @@ class PlaybackSession(private val appContext: Context) {
         val metadata = if (hasCurrent) ctrl.mediaMetadata else null
         val repeat = currentRepeatMode(ctrl)
         val count = ctrl.mediaItemCount
+        val currentIndex = if (hasCurrent) ctrl.currentMediaItemIndex else -1
+        val currentId = if (hasCurrent) ctrl.currentMediaItem?.mediaId else null
+        val title = metadata?.title?.toString()?.trim().orEmpty().ifEmpty { "Sin título" }
+        val artist = metadata?.artist?.toString()?.trim().orEmpty().ifEmpty { "Artista desconocido" }
+        val queueEntries = ArrayList<QueueEntryUi>(count)
+        for (i in 0 until count) {
+            val item = ctrl.getMediaItemAt(i)
+            val itemMeta = item.mediaMetadata
+            queueEntries.add(
+                QueueEntryUi(
+                    trackId = item.mediaId.orEmpty(),
+                    title = itemMeta.title?.toString()?.trim().orEmpty().ifEmpty { "Sin título" },
+                    artist = itemMeta.artist?.toString()?.trim().orEmpty().ifEmpty { "Artista desconocido" },
+                    isManual = mediaItemIsManual(item),
+                    isCurrent = i == currentIndex
+                )
+            )
+        }
+        val currentTrack = if (hasCurrent && currentId != null) {
+            Track(
+                id = currentId,
+                title = title,
+                artist = artist,
+                album = metadata?.albumTitle?.toString()?.trim()?.ifEmpty { null },
+                durationSeconds = metadata?.durationMs?.takeIf { it > 0 }?.let { it / 1000.0 },
+                hasCover = if (metadata?.artworkUri != null) true else null
+            )
+        } else {
+            null
+        }
         state = PlaybackUiState(
             connected = true,
-            currentTrackId = if (hasCurrent) ctrl.currentMediaItem?.mediaId else null,
-            title = metadata?.title?.toString()?.trim().orEmpty().ifEmpty { "Sin título" },
-            artist = metadata?.artist?.toString()?.trim().orEmpty().ifEmpty { "Artista desconocido" },
+            currentTrackId = currentId,
+            currentTrack = currentTrack,
+            title = title,
+            artist = artist,
             queueSize = count,
-            currentIndex = if (hasCurrent) ctrl.currentMediaItemIndex else -1,
+            currentIndex = currentIndex,
             isPlaying = ctrl.isPlaying,
             isBuffering = ctrl.playbackState == Player.STATE_BUFFERING,
             playbackState = ctrl.playbackState,
@@ -402,8 +536,10 @@ class PlaybackSession(private val appContext: Context) {
             repeatMode = repeat,
             errorMessage = lastError,
             hasNext = ctrl.hasNextMediaItem() || (repeat == RepeatMode.ALL && count > 0),
-            hasPrevious = ctrl.hasPreviousMediaItem() || (repeat == RepeatMode.ALL && count > 0)
+            hasPrevious = ctrl.hasPreviousMediaItem() || (repeat == RepeatMode.ALL && count > 0),
+            queueEntries = queueEntries
         )
+        persistQueue()
     }
 }
 

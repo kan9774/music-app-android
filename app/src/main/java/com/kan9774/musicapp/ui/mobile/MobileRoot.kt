@@ -37,6 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import com.kan9774.musicapp.catalog.CatalogList
+import com.kan9774.musicapp.ui.HomeRowKind
 import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.Track
@@ -59,7 +62,8 @@ import kotlinx.coroutines.launch
 enum class MobileTab(val label: String, val icon: TvIcon) {
     HOME("Inicio", TvIcon.HOME),
     SEARCH("Buscar", TvIcon.SEARCH),
-    LIBRARY("Biblioteca", TvIcon.LIBRARY)
+    LIBRARY("Biblioteca", TvIcon.LIBRARY),
+    CREATE("Crear", TvIcon.PLUS)
 }
 
 sealed interface MobileRoute {
@@ -68,6 +72,11 @@ sealed interface MobileRoute {
         val back: MobileRoute? = null
     ) : MobileRoute
     data class RowAll(val row: HomeRowModel) : MobileRoute
+    data class Playlist(
+        val listId: Int,
+        val startAdding: Boolean = false,
+        val back: MobileRoute? = null
+    ) : MobileRoute
     data object Settings : MobileRoute
 }
 
@@ -146,10 +155,31 @@ fun MobileApp(
     onChangeConnection: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var tab by remember(config) { mutableStateOf(MobileTab.HOME) }
     var route by remember(config) { mutableStateOf<MobileRoute?>(null) }
     var showPlayer by remember(config) { mutableStateOf(false) }
+    var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
     val playbackState = playback.state
+
+    fun toast(message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    fun addToQueue(track: Track) {
+        playback.addToQueue(config, track)
+        toast("Agregado a la cola")
+    }
+
+    fun openCollectionOrPlaylist(opened: CollectionDetail): MobileRoute {
+        if (opened.kind == HomeRowKind.LISTS) {
+            val id = opened.key.removePrefix("list:").toIntOrNull()
+            if (id != null && catalog.listById(id) != null) {
+                return MobileRoute.Playlist(listId = id)
+            }
+        }
+        return MobileRoute.Detail(opened)
+    }
 
     fun playFromLibrary(track: Track) {
         playback.playFromLibrary(
@@ -178,6 +208,7 @@ fun MobileApp(
         when {
             showPlayer -> showPlayer = false
             route is MobileRoute.Detail -> route = (route as MobileRoute.Detail).back
+            route is MobileRoute.Playlist -> route = (route as MobileRoute.Playlist).back
             route != null -> route = null
             tab != MobileTab.HOME -> tab = MobileTab.HOME
         }
@@ -197,7 +228,9 @@ fun MobileApp(
                 MobilePlayerScreen(
                     config = config,
                     playback = playback,
-                    onClose = { showPlayer = false }
+                    onClose = { showPlayer = false },
+                    onAddToQueue = ::addToQueue,
+                    onAddToPlaylist = { addToPlaylistTrack = it }
                 )
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -219,7 +252,35 @@ fun MobileApp(
                                         selectedTrackId = selectedTrackId,
                                         shuffleAll = shuffleAll
                                     )
-                                }
+                                },
+                                onAddToQueue = ::addToQueue,
+                                onAddToPlaylist = { addToPlaylistTrack = it }
+                            )
+
+                            currentRoute is MobileRoute.Playlist -> MobilePlaylistScreen(
+                                config = config,
+                                catalog = catalog,
+                                listId = currentRoute.listId,
+                                startAdding = currentRoute.startAdding,
+                                onBack = { route = currentRoute.back },
+                                onPlayTrack = { list: CatalogList, track: Track ->
+                                    playback.playCollection(
+                                        config = config,
+                                        tracks = list.tracks,
+                                        selectedTrackId = track.id,
+                                        shuffleAll = false
+                                    )
+                                },
+                                onPlayAll = { list: CatalogList ->
+                                    playback.playCollection(
+                                        config = config,
+                                        tracks = list.tracks,
+                                        selectedTrackId = list.tracks.firstOrNull()?.id,
+                                        shuffleAll = false
+                                    )
+                                },
+                                onAddToQueue = ::addToQueue,
+                                onAddToPlaylist = { addToPlaylistTrack = it }
                             )
 
                             currentRoute is MobileRoute.RowAll -> MobileRowAllScreen(
@@ -227,7 +288,13 @@ fun MobileApp(
                                 row = currentRoute.row,
                                 onBack = { route = null },
                                 onOpenCollection = { opened ->
-                                    route = MobileRoute.Detail(opened, back = currentRoute)
+                                    route = openCollectionOrPlaylist(opened).let { target ->
+                                        when (target) {
+                                            is MobileRoute.Playlist -> target.copy(back = currentRoute)
+                                            is MobileRoute.Detail -> target.copy(back = currentRoute)
+                                            else -> target
+                                        }
+                                    }
                                 }
                             )
 
@@ -245,7 +312,7 @@ fun MobileApp(
                                     config = config,
                                     catalog = catalog,
                                     onOpenCollection = { opened ->
-                                        route = MobileRoute.Detail(opened)
+                                        route = openCollectionOrPlaylist(opened)
                                     },
                                     onOpenRowAll = { row ->
                                         route = MobileRoute.RowAll(row)
@@ -257,6 +324,8 @@ fun MobileApp(
                                     config = config,
                                     catalog = catalog,
                                     onPlayTrack = ::playFromLibrary,
+                                    onAddToQueue = ::addToQueue,
+                                    onAddToPlaylist = { addToPlaylistTrack = it },
                                     onOpenSettings = { route = MobileRoute.Settings }
                                 )
 
@@ -264,7 +333,21 @@ fun MobileApp(
                                     config = config,
                                     catalog = catalog,
                                     onPlayTrack = ::playFromLibrary,
+                                    onAddToQueue = ::addToQueue,
+                                    onAddToPlaylist = { addToPlaylistTrack = it },
+                                    onOpenPlaylist = { id -> route = MobileRoute.Playlist(id) },
+                                    onOpenCollection = { opened ->
+                                        route = openCollectionOrPlaylist(opened)
+                                    },
                                     onOpenSettings = { route = MobileRoute.Settings }
+                                )
+
+                                MobileTab.CREATE -> MobileCreateScreen(
+                                    catalog = catalog,
+                                    onCreated = { id ->
+                                        tab = MobileTab.LIBRARY
+                                        route = MobileRoute.Playlist(listId = id, startAdding = true)
+                                    }
                                 )
                             }
                         }
@@ -288,6 +371,18 @@ fun MobileApp(
                     }
                 }
             }
+        }
+
+        addToPlaylistTrack?.let { track ->
+            AddToPlaylistDialog(
+                catalog = catalog,
+                track = track,
+                onDismiss = { addToPlaylistTrack = null },
+                onAdded = { listTitle ->
+                    addToPlaylistTrack = null
+                    toast("Agregado a $listTitle")
+                }
+            )
         }
     }
 }

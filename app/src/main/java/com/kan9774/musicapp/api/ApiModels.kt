@@ -48,11 +48,39 @@ data class UserList(
     val id: Int,
     val name: String,
     val trackCount: Int,
-    val revision: Int? = null
+    val revision: Int? = null,
+    val etag: String? = null
 ) {
     val displayName: String
         get() = name.trim().ifEmpty { "Lista sin nombre" }
 }
+
+data class AddTracksResult(
+    val listId: Int,
+    val revision: Int,
+    val etag: String,
+    val added: List<String>,
+    val skipped: List<String>,
+    val trackCount: Int,
+    val libraryRevision: Int?
+)
+
+data class RemoveTrackResult(
+    val listId: Int,
+    val revision: Int,
+    val etag: String,
+    val removed: Boolean,
+    val trackCount: Int,
+    val libraryRevision: Int?
+)
+
+data class ReorderResult(
+    val listId: Int,
+    val revision: Int,
+    val etag: String,
+    val trackIds: List<String>,
+    val trackCount: Int
+)
 
 data class ListsResponse(
     val items: List<UserList>,
@@ -222,6 +250,44 @@ object ApiParser {
         )
     }
 
+    fun parseUserList(body: String): UserList = parseUserList(parseObject(body))
+
+    fun parseAddTracksResult(body: String): AddTracksResult {
+        val json = parseObject(body)
+        return AddTracksResult(
+            listId = optInt(json, "list_id") ?: throw ApiParseException("Falta 'list_id'."),
+            revision = optInt(json, "revision") ?: throw ApiParseException("Falta 'revision'."),
+            etag = optString(json, "etag") ?: throw ApiParseException("Falta 'etag'."),
+            added = parseStringList(json.optJSONArray("added")),
+            skipped = parseSkippedIds(json.optJSONArray("skipped")),
+            trackCount = optInt(json, "track_count") ?: throw ApiParseException("Falta 'track_count'."),
+            libraryRevision = optInt(json, "library_revision")
+        )
+    }
+
+    fun parseRemoveTrackResult(body: String): RemoveTrackResult {
+        val json = parseObject(body)
+        return RemoveTrackResult(
+            listId = optInt(json, "list_id") ?: throw ApiParseException("Falta 'list_id'."),
+            revision = optInt(json, "revision") ?: throw ApiParseException("Falta 'revision'."),
+            etag = optString(json, "etag") ?: throw ApiParseException("Falta 'etag'."),
+            removed = optBoolean(json, "removed") ?: throw ApiParseException("Falta 'removed'."),
+            trackCount = optInt(json, "track_count") ?: throw ApiParseException("Falta 'track_count'."),
+            libraryRevision = optInt(json, "library_revision")
+        )
+    }
+
+    fun parseReorderResult(body: String): ReorderResult {
+        val json = parseObject(body)
+        return ReorderResult(
+            listId = optInt(json, "list_id") ?: throw ApiParseException("Falta 'list_id'."),
+            revision = optInt(json, "revision") ?: throw ApiParseException("Falta 'revision'."),
+            etag = optString(json, "etag") ?: throw ApiParseException("Falta 'etag'."),
+            trackIds = parseStringList(json.optJSONArray("track_ids")),
+            trackCount = optInt(json, "track_count") ?: throw ApiParseException("Falta 'track_count'.")
+        )
+    }
+
     private fun parseUserList(obj: JSONObject): UserList {
         val id = optInt(obj, "id") ?: throw ApiParseException("La lista no tiene 'id'.")
         val name = optString(obj, "name") ?: throw ApiParseException("La lista no tiene 'name'.")
@@ -231,8 +297,32 @@ object ApiParser {
             id = id,
             name = name,
             trackCount = trackCount,
-            revision = optInt(obj, "revision")
+            revision = optInt(obj, "revision"),
+            etag = optString(obj, "etag")
         )
+    }
+
+    private fun parseStringList(array: JSONArray?): List<String> {
+        if (array == null) return emptyList()
+        val result = ArrayList<String>(array.length())
+        for (i in 0 until array.length()) {
+            val value = array.opt(i)
+            if (value is String) result.add(value)
+        }
+        return result
+    }
+
+    private fun parseSkippedIds(array: JSONArray?): List<String> {
+        if (array == null) return emptyList()
+        val result = ArrayList<String>(array.length())
+        for (i in 0 until array.length()) {
+            val item = array.opt(i)
+            when (item) {
+                is String -> result.add(item)
+                is JSONObject -> optString(item, "id")?.let { result.add(it) }
+            }
+        }
+        return result
     }
 
     fun parseApiError(body: String?): ApiErrorBody? {

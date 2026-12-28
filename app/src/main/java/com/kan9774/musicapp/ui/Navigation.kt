@@ -11,7 +11,8 @@ enum class MainSection(val label: String, val icon: TvIcon) {
 enum class HomeRowKind(val title: String) {
     LISTS("Listas"),
     ALBUMS("Álbumes"),
-    GENRES("Géneros")
+    GENRES("Géneros"),
+    ARTISTS("Artistas")
 }
 
 /** Grupo que se muestra en una tarjeta de Inicio y en su pantalla de detalle. */

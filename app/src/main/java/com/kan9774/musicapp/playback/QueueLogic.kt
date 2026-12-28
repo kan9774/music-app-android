@@ -28,6 +28,21 @@ data class QueuePlan(
     val startIndex: Int
 )
 
+/** Entrada de la cola con la marca de si se agregó a mano. */
+data class QueueItem(
+    val track: Track,
+    val isManual: Boolean
+)
+
+/** Resultado de un movimiento dentro de la cola (a continuación del tema actual). */
+data class QueueMove(
+    val items: List<QueueItem>,
+    val from: Int,
+    val to: Int
+) {
+    val changed: Boolean get() = from != to
+}
+
 /**
  * Lógica pura de la cola. La usa el cliente para armar la cola inicial con las
  * páginas ya cargadas y completar el resto de la biblioteca en segundo plano.
@@ -113,4 +128,93 @@ object QueueLogic {
 
     /** Si la app se cierra desde recientes estando en pausa, el servicio se detiene. */
     fun shouldStopWhenTaskRemoved(isPlaying: Boolean): Boolean = !isPlaying
+
+    // --- Cola manual (misma semántica que AudioPlayerModel de iOS) ---
+
+    /** Inserta un tema agregado a mano después del actual y de los manuales ya pendientes. */
+    fun addManual(items: List<QueueItem>, currentIndex: Int, track: Track): List<QueueItem> {
+        val entry = QueueItem(track, isManual = true)
+        if (currentIndex !in items.indices) return listOf(entry)
+        var insertion = currentIndex + 1
+        while (insertion < items.size && items[insertion].isManual) insertion++
+        return items.toMutableList().apply { add(insertion, entry) }
+    }
+
+    /** Manuales pendientes (después del actual, o todos si todavía no hay actual). */
+    fun pendingManual(items: List<QueueItem>, currentIndex: Int): List<QueueItem> {
+        val upcoming = if (currentIndex in items.indices) {
+            items.drop(currentIndex + 1)
+        } else {
+            items
+        }
+        return upcoming.filter { it.isManual }
+    }
+
+    /**
+     * Arma la cola de un álbum/lista/biblioteca conservando los manuales
+     * pendientes justo después del tema elegido: suenan antes que el resto.
+     */
+    fun buildContextQueue(
+        tracks: List<Track>,
+        startIndex: Int,
+        preservedManual: List<QueueItem>
+    ): List<QueueItem> {
+        val base = distinctById(tracks).map { QueueItem(it, isManual = false) }
+        if (preservedManual.isEmpty()) return base
+        val safeStart = startIndex.coerceIn(0, (base.size - 1).coerceAtLeast(0))
+        val result = base.toMutableList()
+        result.addAll((safeStart + 1).coerceAtMost(result.size), preservedManual)
+        return result
+    }
+
+    /** Quita un tema de la cola solo si está a continuación del actual. */
+    fun removeUpcoming(items: List<QueueItem>, currentIndex: Int, index: Int): List<QueueItem> {
+        if (index <= currentIndex || index !in items.indices) return items
+        return items.filterIndexed { i, _ -> i != index }
+    }
+
+    /**
+     * Reordena un tema a continuación del actual. Los manuales siguen yendo antes
+     * que el resto del contexto: no se cruza esa frontera (igual que en iOS).
+     */
+    fun moveUpcoming(
+        items: List<QueueItem>,
+        currentIndex: Int,
+        from: Int,
+        target: Int
+    ): QueueMove {
+        val upcomingStart = currentIndex + 1
+        if (from <= currentIndex || target <= currentIndex) return QueueMove(items, from, from)
+        if (from !in items.indices || target !in items.indices) return QueueMove(items, from, from)
+        if (from == target) return QueueMove(items, from, from)
+        val manualEnd = (upcomingStart..items.size).firstOrNull { it >= items.size || !items[it].isManual }
+            ?: items.size
+        val fromIsManual = from < manualEnd
+        val targetIsManual = target < manualEnd
+        val destination = if (fromIsManual != targetIsManual) {
+            if (fromIsManual) manualEnd - 1 else manualEnd
+        } else {
+            target
+        }
+        if (from == destination) return QueueMove(items, from, from)
+        val moved = items.toMutableList()
+        val entry = moved.removeAt(from)
+        val insertAt = destination.coerceIn(upcomingStart, moved.size)
+        moved.add(insertAt, entry)
+        return QueueMove(moved, from, insertAt)
+    }
+
+    /** Índice destino al subir/bajar un tema de la sección "A continuación". */
+    fun swapTarget(items: List<QueueItem>, currentIndex: Int, index: Int, direction: Int): Int? {
+        if (index <= currentIndex || index !in items.indices) return null
+        val target = index + direction
+        if (target <= currentIndex || target !in items.indices) return null
+        val upcomingStart = currentIndex + 1
+        val manualEnd = (upcomingStart..items.size).firstOrNull { it >= items.size || !items[it].isManual }
+            ?: items.size
+        val indexManual = index < manualEnd
+        val targetManual = target < manualEnd
+        if (indexManual != targetManual) return null
+        return target
+    }
 }

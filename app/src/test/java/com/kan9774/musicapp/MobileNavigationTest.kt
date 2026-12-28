@@ -72,6 +72,14 @@ class MobileNavigationTest {
             composeRule.onNodeWithText("Biblioteca").performClick()
             composeRule.waitForIdle()
             composeRule.onAllNodesWithText("Biblioteca").assertCountEquals(2)
+            composeRule.onNodeWithText("Música").assertIsDisplayed()
+            composeRule.onNodeWithText("Playlists").assertIsDisplayed()
+            composeRule.onNodeWithText("Artistas").assertIsDisplayed()
+            composeRule.onNodeWithText("Descargado").assertIsDisplayed()
+
+            composeRule.onNodeWithText("Crear").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Crear playlist").assertIsDisplayed()
 
             composeRule.onNodeWithText("Inicio").performClick()
             composeRule.waitForIdle()

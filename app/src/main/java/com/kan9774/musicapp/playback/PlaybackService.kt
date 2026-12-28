@@ -140,12 +140,23 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(contentIntent)
             .setBitmapLoader(loader)
             .build()
+
+        val config = ConnectionStore.load(applicationContext)
+        if (config != null) {
+            QueuePersistenceStore.restoreIntoPlayer(applicationContext, player, config)
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
+        val config = ConnectionStore.load(applicationContext)
+        if (player != null && config != null) {
+            runCatching {
+                QueuePersistenceStore.saveFromPlayer(applicationContext, player, config.queueConfigKey())
+            }
+        }
         val playing = player != null &&
             player.playWhenReady &&
             player.playbackState != Player.STATE_IDLE &&
@@ -160,9 +171,15 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        mediaSession?.run {
-            player.release()
-            release()
+        mediaSession?.let { session ->
+            val config = ConnectionStore.load(applicationContext)
+            if (config != null) {
+                runCatching {
+                    QueuePersistenceStore.saveFromPlayer(applicationContext, session.player, config.queueConfigKey())
+                }
+            }
+            session.player.release()
+            session.release()
         }
         mediaSession = null
         bitmapLoader?.close()

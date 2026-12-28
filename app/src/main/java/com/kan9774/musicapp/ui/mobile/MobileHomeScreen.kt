@@ -74,6 +74,7 @@ private fun collectionTypeLabel(kind: HomeRowKind): String = when (kind) {
     HomeRowKind.LISTS -> "Lista"
     HomeRowKind.ALBUMS -> "Álbum"
     HomeRowKind.GENRES -> "Género"
+    HomeRowKind.ARTISTS -> "Artista"
 }
 
 @Composable
@@ -404,7 +405,9 @@ fun MobileDetailScreen(
     config: ConnectionConfig,
     detail: CollectionDetail,
     onBack: () -> Unit,
-    onPlay: (tracks: List<Track>, selectedTrackId: String?, shuffleAll: Boolean) -> Unit
+    onPlay: (tracks: List<Track>, selectedTrackId: String?, shuffleAll: Boolean) -> Unit,
+    onAddToQueue: (Track) -> Unit = {},
+    onAddToPlaylist: (Track) -> Unit = {}
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -513,7 +516,9 @@ fun MobileDetailScreen(
                     MobileNumberedTrackRow(
                         number = index + 1,
                         track = track,
-                        onClick = { onPlay(detail.tracks, track.id, false) }
+                        onClick = { onPlay(detail.tracks, track.id, false) },
+                        onAddToQueue = { onAddToQueue(track) },
+                        onAddToPlaylist = { onAddToPlaylist(track) }
                     )
                 }
             }

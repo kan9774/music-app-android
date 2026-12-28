@@ -5,14 +5,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kan9774.musicapp.api.ApiFailure
 import com.kan9774.musicapp.api.ConnectionConfig
+import com.kan9774.musicapp.api.ListWriteClient
+import com.kan9774.musicapp.api.ListWriteErrorKind
+import com.kan9774.musicapp.api.ListWriteException
 import com.kan9774.musicapp.api.LocalApiClient
 import com.kan9774.musicapp.api.Track
+import com.kan9774.musicapp.api.UserList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Tiempo máximo que Inicio espera por la carga inicial antes de ofrecer "Reintentar". */
@@ -70,6 +75,7 @@ class CatalogState(
     private var inFlight = false
     private var requestGeneration = 0
     private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val writeClient = ListWriteClient(config)
 
     init {
         val cached = CatalogMemoryCache.get(config)
@@ -140,7 +146,10 @@ class CatalogState(
             CatalogList(
                 id = userList.id,
                 title = userList.displayName,
-                tracks = orderedIds.mapNotNull { tracksById[it] }
+                tracks = orderedIds.mapNotNull { tracksById[it] },
+                etag = userList.etag,
+                revision = userList.revision,
+                trackCount = userList.trackCount
             )
         }
         return CatalogSnapshot(allTracks, resolvedLists)
@@ -182,6 +191,116 @@ class CatalogState(
             offset = next
         }
         return result
+    }
+
+    fun listById(id: Int): CatalogList? = lists.firstOrNull { it.id == id }
+
+    suspend fun createList(name: String): UserList {
+        val created = withContext(Dispatchers.IO) { writeClient.createList(name) }
+        val newList = CatalogList(
+            id = created.id,
+            title = created.displayName,
+            tracks = emptyList(),
+            etag = created.etag,
+            revision = created.revision,
+            trackCount = created.trackCount
+        )
+        lists = (lists + newList).sortedWith { a, b -> CatalogGrouping.compareNatural(a.title, b.title) }
+        persistSnapshot()
+        return created
+    }
+
+    suspend fun renameList(id: Int, name: String) {
+        val etag = listById(id)?.etag
+        val updated = mutate { writeClient.renameList(id, name, etag) }
+        lists = lists.map { list ->
+            if (list.id == id) {
+                list.copy(
+                    title = updated.displayName,
+                    etag = updated.etag,
+                    revision = updated.revision,
+                    trackCount = updated.trackCount
+                )
+            } else {
+                list
+            }
+        }.sortedWith { a, b -> CatalogGrouping.compareNatural(a.title, b.title) }
+        persistSnapshot()
+    }
+
+    suspend fun deleteList(id: Int) {
+        val etag = listById(id)?.etag
+        mutate { writeClient.deleteList(id, etag) }
+        lists = lists.filterNot { it.id == id }
+        persistSnapshot()
+    }
+
+    suspend fun addTracksToList(id: Int, trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        val etag = listById(id)?.etag
+        val result = mutate { writeClient.addTracks(id, trackIds, etag) }
+        val byId = tracks.associateBy { it.id }
+        lists = lists.map { list ->
+            if (list.id != id) return@map list
+            val existing = list.tracks.mapTo(HashSet()) { it.id }
+            val addedTracks = result.added.mapNotNull { trackId ->
+                if (existing.add(trackId)) byId[trackId] else null
+            }
+            list.copy(
+                tracks = list.tracks + addedTracks,
+                etag = result.etag,
+                revision = result.revision,
+                trackCount = result.trackCount
+            )
+        }
+        persistSnapshot()
+    }
+
+    suspend fun removeTrackFromList(id: Int, trackId: String) {
+        val etag = listById(id)?.etag
+        val result = mutate { writeClient.removeTrack(id, trackId, etag) }
+        lists = lists.map { list ->
+            if (list.id != id) return@map list
+            list.copy(
+                tracks = if (result.removed) list.tracks.filterNot { it.id == trackId } else list.tracks,
+                etag = result.etag,
+                revision = result.revision,
+                trackCount = result.trackCount
+            )
+        }
+        persistSnapshot()
+    }
+
+    suspend fun reorderListTracks(id: Int, trackIds: List<String>) {
+        val etag = listById(id)?.etag
+        val result = mutate { writeClient.reorderTracks(id, trackIds, etag) }
+        val byId = tracks.associateBy { it.id }
+        lists = lists.map { list ->
+            if (list.id != id) return@map list
+            val reordered = result.trackIds.mapNotNull { byId[it] }
+            list.copy(
+                tracks = reordered,
+                etag = result.etag,
+                revision = result.revision,
+                trackCount = result.trackCount
+            )
+        }
+        persistSnapshot()
+    }
+
+    private suspend fun <T> mutate(block: () -> T): T {
+        return try {
+            withContext(Dispatchers.IO) { block() }
+        } catch (e: ListWriteException) {
+            if (e.kind == ListWriteErrorKind.PRECONDITION_FAILED) {
+                runCatching { refresh() }
+            }
+            throw e
+        }
+    }
+
+    private fun persistSnapshot() {
+        CatalogMemoryCache.put(config, CatalogSnapshot(tracks, lists))
     }
 
     private companion object {

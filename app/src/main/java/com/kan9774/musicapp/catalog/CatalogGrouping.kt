@@ -15,7 +15,10 @@ data class CatalogCollection(
 data class CatalogList(
     val id: Int,
     val title: String,
-    val tracks: List<Track>
+    val tracks: List<Track>,
+    val etag: String? = null,
+    val revision: Int? = null,
+    val trackCount: Int? = null
 )
 
 /**
@@ -28,6 +31,9 @@ data class CatalogList(
 object CatalogGrouping {
     fun albums(tracks: List<Track>): List<CatalogCollection> =
         grouped(tracks) { it.displayAlbum }
+
+    fun artists(tracks: List<Track>): List<CatalogCollection> =
+        grouped(tracks) { it.displayArtist }
 
     fun genres(tracks: List<Track>): List<CatalogCollection> {
         val withGenre = tracks.filter { !it.genre.orEmpty().trim().isEmpty() }

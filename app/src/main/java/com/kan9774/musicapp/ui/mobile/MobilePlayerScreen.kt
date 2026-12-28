@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
+import com.kan9774.musicapp.api.Track
 import com.kan9774.musicapp.playback.PlaybackSession
 import com.kan9774.musicapp.playback.RepeatMode
 import com.kan9774.musicapp.ui.AppOnAccent
@@ -54,7 +55,9 @@ import kotlinx.coroutines.delay
 fun MobilePlayerScreen(
     config: ConnectionConfig,
     playback: PlaybackSession,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onAddToQueue: (Track) -> Unit = {},
+    onAddToPlaylist: (Track) -> Unit = {}
 ) {
     val state = playback.state
     val trackId = state.currentTrackId
@@ -63,6 +66,7 @@ fun MobilePlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var dragMs by remember(trackId) { mutableStateOf<Long?>(null) }
+    var showQueue by remember { mutableStateOf(false) }
 
     LaunchedEffect(playback, trackId) {
         if (trackId == null) return@LaunchedEffect
@@ -73,7 +77,28 @@ fun MobilePlayerScreen(
         }
     }
 
-    BackHandler(onBack = onClose)
+    BackHandler {
+        if (showQueue) showQueue = false else onClose()
+    }
+
+    if (showQueue) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MobileBackground)
+                .padding(horizontal = 4.dp)
+        ) {
+            MobileQueueScreen(
+                entries = state.queueEntries,
+                currentIndex = state.currentIndex,
+                onBack = { showQueue = false },
+                onPlayIndex = { playback.playQueueIndex(it) },
+                onRemoveIndex = { playback.removeQueueIndex(it) },
+                onMoveIndex = { index, direction -> playback.moveQueueIndex(index, direction) }
+            )
+        }
+        return
+    }
 
     Column(
         modifier = Modifier
@@ -94,7 +119,19 @@ fun MobilePlayerScreen(
                 size = 44.dp
             )
             Spacer(modifier = Modifier.weight(1f))
-            Spacer(modifier = Modifier.size(44.dp))
+            state.currentTrack?.let { track ->
+                MobileTrackOverflowMenu(
+                    trackTitle = track.displayTitle,
+                    onAddToQueue = { onAddToQueue(track) },
+                    onAddToPlaylist = { onAddToPlaylist(track) }
+                )
+            }
+            MobileIconButton(
+                icon = TvIcon.QUEUE,
+                contentDescription = "Cola",
+                onClick = { showQueue = true },
+                size = 44.dp
+            )
         }
 
         if (trackId == null) {
@@ -284,6 +321,11 @@ fun MobilePlayerScreen(
                         tint = if (state.repeatMode != RepeatMode.OFF) accent else MobileText
                     )
                 }
+                Spacer(modifier = Modifier.height(12.dp))
+                MobileSecondaryButton(
+                    text = "Ver cola (${state.queueSize})",
+                    onClick = { showQueue = true }
+                )
                 Spacer(modifier = Modifier.height(20.dp))
             }
         }

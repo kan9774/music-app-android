@@ -28,7 +28,13 @@ enum class TvIcon {
     BACK,
     MUSIC,
     SEARCH,
-    CLOSE
+    CLOSE,
+    MORE,
+    QUEUE,
+    PLUS,
+    UP,
+    DOWN,
+    TRASH
 }
 
 /** Íconos vectoriales mínimos dibujados con Canvas, sin dependencias extra. */
@@ -216,6 +222,53 @@ private fun DrawScope.drawIcon(icon: TvIcon, tint: Color) {
         TvIcon.CLOSE -> {
             drawLine(tint, pt(0.24f, 0.24f), pt(0.76f, 0.76f), stroke, StrokeCap.Round)
             drawLine(tint, pt(0.76f, 0.24f), pt(0.24f, 0.76f), stroke, StrokeCap.Round)
+        }
+
+        TvIcon.MORE -> {
+            drawCircle(tint, radius = s * 0.075f, center = pt(0.22f, 0.5f))
+            drawCircle(tint, radius = s * 0.075f, center = pt(0.5f, 0.5f))
+            drawCircle(tint, radius = s * 0.075f, center = pt(0.78f, 0.5f))
+        }
+
+        TvIcon.QUEUE -> {
+            drawLine(tint, pt(0.16f, 0.28f), pt(0.84f, 0.28f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.16f, 0.5f), pt(0.84f, 0.5f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.16f, 0.72f), pt(0.62f, 0.72f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.76f, 0.64f), pt(0.76f, 0.84f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.66f, 0.74f), pt(0.86f, 0.74f), stroke, StrokeCap.Round)
+        }
+
+        TvIcon.PLUS -> {
+            drawLine(tint, pt(0.5f, 0.2f), pt(0.5f, 0.8f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.2f, 0.5f), pt(0.8f, 0.5f), stroke, StrokeCap.Round)
+        }
+
+        TvIcon.UP -> {
+            val path = Path().apply {
+                moveTo(0.2f * w, 0.62f * h)
+                lineTo(0.5f * w, 0.3f * h)
+                lineTo(0.8f * w, 0.62f * h)
+            }
+            drawPath(path, tint, style = line)
+        }
+
+        TvIcon.DOWN -> {
+            val path = Path().apply {
+                moveTo(0.2f * w, 0.38f * h)
+                lineTo(0.5f * w, 0.7f * h)
+                lineTo(0.8f * w, 0.38f * h)
+            }
+            drawPath(path, tint, style = line)
+        }
+
+        TvIcon.TRASH -> {
+            drawLine(tint, pt(0.2f, 0.3f), pt(0.8f, 0.3f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.4f, 0.2f), pt(0.6f, 0.2f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.28f, 0.3f), pt(0.32f, 0.84f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.72f, 0.3f), pt(0.68f, 0.84f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.32f, 0.84f), pt(0.68f, 0.84f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.44f, 0.42f), pt(0.44f, 0.72f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.56f, 0.42f), pt(0.56f, 0.72f), stroke, StrokeCap.Round)
         }
     }
 }

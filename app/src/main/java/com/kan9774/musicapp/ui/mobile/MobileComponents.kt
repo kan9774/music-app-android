@@ -14,8 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,13 +100,54 @@ fun MobileBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** Fila de tema para Biblioteca y Buscar: portada, título, artista y duración. */
+/** Menú ⋯ de un tema: solo "Agregar a la cola" y "Agregar a playlist". */
+@Composable
+fun MobileTrackOverflowMenu(
+    trackTitle: String,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        MobileIconButton(
+            icon = TvIcon.MORE,
+            contentDescription = "Opciones de $trackTitle",
+            onClick = { expanded = true },
+            size = 36.dp,
+            tint = MobileTextSecondary
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text(text = "Agregar a la cola", color = MobileText, fontSize = 15.sp) },
+                onClick = {
+                    expanded = false
+                    onAddToQueue()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(text = "Agregar a playlist", color = MobileText, fontSize = 15.sp) },
+                onClick = {
+                    expanded = false
+                    onAddToPlaylist()
+                }
+            )
+        }
+    }
+}
+
+/** Fila de tema para Biblioteca y Buscar: portada, título, artista, duración y ⋯. */
 @Composable
 fun MobileTrackRow(
     config: ConnectionConfig,
     track: Track,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAddToQueue: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null
 ) {
     Row(
         modifier = modifier
@@ -143,16 +190,25 @@ fun MobileTrackRow(
                 fontSize = 12.sp
             )
         }
+        if (onAddToQueue != null || onAddToPlaylist != null) {
+            MobileTrackOverflowMenu(
+                trackTitle = track.displayTitle,
+                onAddToQueue = onAddToQueue ?: {},
+                onAddToPlaylist = onAddToPlaylist ?: {}
+            )
+        }
     }
 }
 
-/** Fila numerada de tema para el detalle de álbum, lista o género. */
+/** Fila numerada de tema para el detalle de álbum,lista,género o artista. */
 @Composable
 fun MobileNumberedTrackRow(
     number: Int,
     track: Track,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAddToQueue: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null
 ) {
     Row(
         modifier = modifier
@@ -192,6 +248,13 @@ fun MobileNumberedTrackRow(
                 text = duration,
                 color = MobileTextSecondary,
                 fontSize = 12.sp
+            )
+        }
+        if (onAddToQueue != null || onAddToPlaylist != null) {
+            MobileTrackOverflowMenu(
+                trackTitle = track.displayTitle,
+                onAddToQueue = onAddToQueue ?: {},
+                onAddToPlaylist = onAddToPlaylist ?: {}
             )
         }
     }
@@ -262,4 +325,11 @@ fun filterTracks(tracks: List<Track>, query: String): List<Track> {
             normalizeSearch(track.displayArtist).contains(needle) ||
             normalizeSearch(track.displayAlbum).contains(needle)
     }
+}
+
+/** Coincidencia por texto para pestañas de biblioteca (vacío = muestra todo). */
+fun textMatchesQuery(text: String, query: String): Boolean {
+    val needle = normalizeSearch(query)
+    if (needle.isEmpty()) return true
+    return normalizeSearch(text).contains(needle)
 }

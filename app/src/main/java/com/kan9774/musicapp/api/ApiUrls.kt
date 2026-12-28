@@ -67,8 +67,20 @@ object ApiUrls {
     fun listItemsUrl(host: String, port: Int, listId: Int, limit: Int, offset: Int): String {
         require(limit > 0) { "limit debe ser positivo" }
         require(offset >= 0) { "offset no puede ser negativo" }
-        return "${baseUrl(host, port)}$API_PREFIX/lists/$listId/items?limit=$limit&offset=$offset"
+        return "${listItemsBaseUrl(host, port, listId)}?limit=$limit&offset=$offset"
     }
+
+    fun listUrl(host: String, port: Int, listId: Int): String =
+        "${baseUrl(host, port)}$API_PREFIX/lists/$listId"
+
+    fun listItemsBaseUrl(host: String, port: Int, listId: Int): String =
+        "${baseUrl(host, port)}$API_PREFIX/lists/$listId/items"
+
+    fun listItemUrl(host: String, port: Int, listId: Int, trackId: String): String =
+        "${listItemsBaseUrl(host, port, listId)}/${encodePathSegment(trackId)}"
+
+    fun listOrderUrl(host: String, port: Int, listId: Int): String =
+        "${baseUrl(host, port)}$API_PREFIX/lists/$listId/order"
 
     fun trackAudioUrl(config: ConnectionConfig, trackId: String): String {
         val encodedId = encodePathSegment(trackId)

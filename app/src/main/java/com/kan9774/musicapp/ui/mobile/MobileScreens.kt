@@ -56,6 +56,8 @@ fun MobileSearchScreen(
     config: ConnectionConfig,
     catalog: CatalogState,
     onPlayTrack: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -181,103 +183,10 @@ fun MobileSearchScreen(
                             onClick = {
                                 keyboard?.hide()
                                 onPlayTrack(track)
-                            }
+                            },
+                            onAddToQueue = { onAddToQueue(track) },
+                            onAddToPlaylist = { onAddToPlaylist(track) }
                         )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun MobileLibraryScreen(
-    config: ConnectionConfig,
-    catalog: CatalogState,
-    onPlayTrack: (Track) -> Unit,
-    onOpenSettings: () -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Biblioteca",
-                color = MobileText,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            if (catalog.tracks.isNotEmpty()) {
-                Text(
-                    text = if (catalog.tracks.size == 1) "1 tema" else "${catalog.tracks.size} temas",
-                    color = MobileTextSecondary,
-                    fontSize = 13.sp
-                )
-                Spacer(modifier = Modifier.size(6.dp))
-            }
-            MobileIconButton(
-                icon = TvIcon.SETTINGS,
-                contentDescription = "Ajustes",
-                onClick = onOpenSettings,
-                size = 44.dp
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            when {
-                catalog.loading && catalog.tracks.isEmpty() -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = LocalAccent.current)
-                    }
-                }
-
-                catalog.error != null && catalog.tracks.isEmpty() -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        ErrorBanner(message = catalog.error.orEmpty())
-                        Spacer(modifier = Modifier.height(14.dp))
-                        MobilePrimaryButton(
-                            text = "Reintentar",
-                            onClick = { scope.launch { catalog.refresh() } }
-                        )
-                    }
-                }
-
-                catalog.loaded && catalog.tracks.isEmpty() -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "La biblioteca de la PC está vacía.",
-                            color = MobileTextSecondary,
-                            fontSize = 15.sp
-                        )
-                    }
-                }
-
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 16.dp)
-                    ) {
-                        items(catalog.tracks, key = { it.id }) { track ->
-                            MobileTrackRow(
-                                config = config,
-                                track = track,
-                                onClick = { onPlayTrack(track) }
-                            )
-                        }
                     }
                 }
             }
