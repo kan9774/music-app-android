@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -25,12 +28,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,7 +44,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -47,12 +58,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.ListWriteException
 import com.kan9774.musicapp.api.Track
 import com.kan9774.musicapp.catalog.CatalogList
 import com.kan9774.musicapp.catalog.CatalogState
+import com.kan9774.musicapp.playback.PlaybackSession
 import com.kan9774.musicapp.ui.AppError
 import com.kan9774.musicapp.ui.AppOnAccent
 import com.kan9774.musicapp.ui.ErrorBanner
@@ -61,7 +74,11 @@ import com.kan9774.musicapp.ui.PlaylistCover
 import com.kan9774.musicapp.ui.TvIcon
 import com.kan9774.musicapp.ui.TvIconView
 import com.kan9774.musicapp.ui.formatTrackDuration
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private data class PendingUndo(val track: Track, val index: Int)
 
 private fun writeErrorMessage(error: Throwable): String = when (error) {
     is ListWriteException -> error.message ?: "No se pudo completar la acción."
@@ -72,11 +89,13 @@ private fun writeErrorMessage(error: Throwable): String = when (error) {
 fun MobilePlaylistScreen(
     config: ConnectionConfig,
     catalog: CatalogState,
+    playback: PlaybackSession,
     listId: Int,
     startAdding: Boolean,
     onBack: () -> Unit,
     onPlayTrack: (CatalogList, Track) -> Unit,
     onPlayAll: (CatalogList) -> Unit,
+    onPlayShuffle: (CatalogList) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onToggleLike: (Track) -> Unit = {}
@@ -84,13 +103,26 @@ fun MobilePlaylistScreen(
     val scope = rememberCoroutineScope()
     val accent = LocalAccent.current
     val list = catalog.listById(listId)
+    val sourceKey = playlistSourceKey(listId)
+    val playbackState = playback.state
+    val isThisActive = isSourceActive(playbackState, sourceKey)
+    val showPause = playButtonShowsPause(playbackState, sourceKey)
+    val showNowPlaying = showsNowPlaying(playbackState, sourceKey)
     var adding by remember(listId) { mutableStateOf(startAdding) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
-    var trackToRemove by remember { mutableStateOf<Track?>(null) }
+    var pendingUndo by remember(listId) { mutableStateOf<PendingUndo?>(null) }
+    var undoBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingUndo) {
+        val current = pendingUndo ?: return@LaunchedEffect
+        delay(6_000)
+        if (pendingUndo == current) pendingUndo = null
+    }
 
     BackHandler(enabled = adding) { adding = false }
 
@@ -108,6 +140,9 @@ fun MobilePlaylistScreen(
                         "Se agregó 1 tema."
                     } else {
                         "Se agregaron $added temas."
+                    }
+                    catalog.listById(listId)?.tracks?.let {
+                        playback.syncCollectionQueue(config, sourceKey, it)
                     }
                 }.onFailure { actionError = writeErrorMessage(it) }
             },
@@ -144,19 +179,80 @@ fun MobilePlaylistScreen(
             MobileBackButton(onClick = onBack)
             Spacer(modifier = Modifier.weight(1f))
             if (canEdit) {
-                MobileIconButton(
-                    icon = TvIcon.MORE,
-                    contentDescription = "Opciones de la playlist",
-                    onClick = { renaming = true },
-                    size = 42.dp
-                )
-                MobileIconButton(
-                    icon = TvIcon.TRASH,
-                    contentDescription = "Eliminar playlist",
-                    onClick = { deleting = true },
-                    size = 42.dp,
-                    tint = AppError
-                )
+                Box {
+                    MobileIconButton(
+                        icon = TvIcon.MORE,
+                        contentDescription = "Opciones de la playlist",
+                        onClick = { menuExpanded = true },
+                        size = 42.dp
+                    )
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(text = "Agregar tema", color = MobileText, fontSize = 15.sp) },
+                            leadingIcon = {
+                                TvIconView(icon = TvIcon.PLUS, tint = MobileText, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                actionError = null
+                                message = null
+                                adding = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (list.sharedReadonly) "Dejar de compartir" else "Compartir",
+                                    color = MobileText,
+                                    fontSize = 15.sp
+                                )
+                            },
+                            leadingIcon = {
+                                TvIconView(icon = TvIcon.SHARE, tint = MobileText, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                if (!busy) {
+                                    busy = true
+                                    actionError = null
+                                    message = null
+                                    scope.launch {
+                                        runCatching {
+                                            catalog.setListShared(listId, !list.sharedReadonly)
+                                        }.onSuccess {
+                                            message = if (list.sharedReadonly) {
+                                                "Se dejó de compartir."
+                                            } else {
+                                                "Se compartió en solo lectura."
+                                            }
+                                        }.onFailure { actionError = writeErrorMessage(it) }
+                                        busy = false
+                                    }
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(text = "Editar", color = MobileText, fontSize = 15.sp) },
+                            onClick = {
+                                menuExpanded = false
+                                renaming = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(text = "Eliminar playlist", color = AppError, fontSize = 15.sp) },
+                            leadingIcon = {
+                                TvIconView(icon = TvIcon.TRASH, tint = AppError, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                deleting = true
+                            }
+                        )
+                    }
+                }
             }
         }
 
@@ -170,32 +266,41 @@ fun MobilePlaylistScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 20.dp)
                 ) {
-                    PlaylistCover(
-                        config = config,
-                        tracks = list.tracks,
-                        sizeDp = 180.dp,
-                        pixelSize = ApiUrls.LIST_COVER_SIZE,
-                        cornerRadius = 12.dp
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = list.title,
-                        color = MobileText,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (list.tracks.size == 1) "1 tema" else "${list.tracks.size} temas",
-                        color = MobileTextSecondary,
-                        fontSize = 14.sp
-                    )
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        PlaylistCover(
+                            config = config,
+                            tracks = list.tracks,
+                            sizeDp = 180.dp,
+                            pixelSize = ApiUrls.LIST_COVER_SIZE,
+                            cornerRadius = 12.dp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Text(
+                            text = list.title,
+                            color = MobileText,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Start,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = if (list.tracks.size == 1) "1 tema" else "${list.tracks.size} temas",
+                            color = MobileTextSecondary,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.End
+                        )
+                    }
                     if (!canEdit) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -215,54 +320,45 @@ fun MobilePlaylistScreen(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (canEdit) {
-                            PlaylistActionPill(
-                                label = "Agregar temas",
-                                icon = TvIcon.PLUS,
-                                onClick = { actionError = null; message = null; adding = true }
-                            )
-                            PlaylistActionPill(
-                                label = if (list.sharedReadonly) "Dejar de compartir" else "Compartir",
-                                icon = TvIcon.SETTINGS,
-                                onClick = {
-                                    if (!busy) {
-                                        busy = true
-                                        actionError = null
-                                        message = null
-                                        scope.launch {
-                                            runCatching {
-                                                catalog.setListShared(listId, !list.sharedReadonly)
-                                            }.onSuccess {
-                                                message = if (list.sharedReadonly) {
-                                                    "Se dejó de compartir."
-                                                } else {
-                                                    "Se compartió en solo lectura."
-                                                }
-                                            }.onFailure { actionError = writeErrorMessage(it) }
-                                            busy = false
-                                        }
-                                    }
-                                }
+                        if (showNowPlaying) {
+                            Text(
+                                text = "Sonando ahora",
+                                color = accent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
-                        if (list.tracks.isNotEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(CircleShape)
-                                    .background(accent)
-                                    .clickable(enabled = !busy) { onPlayAll(list) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                TvIconView(
-                                    icon = TvIcon.PLAY,
-                                    tint = AppOnAccent,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
+                        Spacer(modifier = Modifier.weight(1f))
+                        MobileIconButton(
+                            icon = TvIcon.SHUFFLE,
+                            contentDescription = "Aleatorio",
+                            onClick = { onPlayShuffle(list) },
+                            size = 48.dp,
+                            enabled = list.tracks.isNotEmpty() && !busy,
+                            tint = MobileText
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(accent)
+                                .clickable(enabled = list.tracks.isNotEmpty() && !busy) {
+                                    if (isThisActive) playback.togglePlayPause() else onPlayAll(list)
+                                }
+                                .semantics {
+                                    contentDescription = if (showPause) "Pausar" else "Reproducir"
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TvIconView(
+                                icon = if (showPause) TvIcon.PAUSE else TvIcon.PLAY,
+                                tint = AppOnAccent,
+                                modifier = Modifier.size(28.dp)
+                            )
                         }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -291,7 +387,7 @@ fun MobilePlaylistScreen(
                 item(key = "empty") {
                     Text(
                         text = if (canEdit) {
-                            "Esta playlist todavía no tiene temas. Usá \"Agregar temas\" o el menú ⋯ de cualquier tema."
+                            "Esta playlist todavía no tiene temas. Usá \"Agregar tema\" en el menú ⋯ de arriba."
                         } else {
                             "Esta playlist compartida todavía no tiene temas."
                         },
@@ -304,40 +400,49 @@ fun MobilePlaylistScreen(
                 itemsIndexed(list.tracks, key = { _, track -> track.id }) { index, track ->
                     PlaylistTrackRow(
                         number = index + 1,
+                        trackCount = list.tracks.size,
                         track = track,
-                        canEdit = canEdit,
-                        canMoveUp = canEdit && index > 0 && !busy,
-                        canMoveDown = canEdit && index < list.tracks.lastIndex && !busy,
+                        canEdit = canEdit && !busy,
                         onPlay = { onPlayTrack(list, track) },
-                        onMoveUp = {
-                            val ids = list.tracks.map { it.id }.toMutableList()
-                            val moved = ids.removeAt(index)
-                            ids.add(index - 1, moved)
-                            busy = true
-                            actionError = null
-                            message = null
-                            scope.launch {
-                                runCatching { catalog.reorderListTracks(listId, ids) }
-                                    .onFailure { actionError = writeErrorMessage(it) }
-                                busy = false
+                        onReorder = { from, to ->
+                            val ids = moveTrackIds(list.tracks.map { it.id }, from, to)
+                            if (ids != list.tracks.map { it.id }) {
+                                busy = true
+                                actionError = null
+                                message = null
+                                pendingUndo = null
+                                scope.launch {
+                                    runCatching { catalog.reorderListTracks(listId, ids) }
+                                        .onSuccess {
+                                            catalog.listById(listId)?.tracks?.let {
+                                                playback.syncCollectionQueue(config, sourceKey, it)
+                                            }
+                                        }
+                                        .onFailure { actionError = writeErrorMessage(it) }
+                                    busy = false
+                                }
                             }
                         },
-                        onMoveDown = {
-                            val ids = list.tracks.map { it.id }.toMutableList()
-                            val moved = ids.removeAt(index)
-                            ids.add(index + 1, moved)
-                            busy = true
-                            actionError = null
-                            message = null
-                            scope.launch {
-                                runCatching { catalog.reorderListTracks(listId, ids) }
-                                    .onFailure { actionError = writeErrorMessage(it) }
-                                busy = false
+                        onRemove = {
+                            if (!busy) {
+                                busy = true
+                                actionError = null
+                                message = null
+                                val removedIndex = list.tracks.indexOfFirst { it.id == track.id }
+                                    .coerceAtLeast(0)
+                                scope.launch {
+                                    runCatching { catalog.removeTrackFromList(listId, track.id) }
+                                        .onSuccess {
+                                            pendingUndo = PendingUndo(track, removedIndex)
+                                            catalog.listById(listId)?.tracks?.let {
+                                                playback.syncCollectionQueue(config, sourceKey, it)
+                                            }
+                                        }
+                                        .onFailure { actionError = writeErrorMessage(it) }
+                                    busy = false
+                                }
                             }
                         },
-                        onRemove = { trackToRemove = track },
-                        onAddToQueue = { onAddToQueue(track) },
-                        onAddToPlaylist = { onAddToPlaylist(track) },
                         liked = track.id in catalog.likedIds,
                         onToggleLike = if (catalog.likesSupported) {
                             { onToggleLike(track) }
@@ -355,6 +460,60 @@ fun MobilePlaylistScreen(
                         )
                     }
                 }
+            }
+        }
+
+        pendingUndo?.let { pending ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MobileSurface)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Se quitó \"${pending.track.displayTitle}\"",
+                    color = MobileText,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Deshacer",
+                    color = accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !undoBusy) {
+                            if (!undoBusy) {
+                                undoBusy = true
+                                actionError = null
+                                message = null
+                                val target = pending
+                                scope.launch {
+                                    runCatching {
+                                        catalog.restoreTrackToList(
+                                            listId,
+                                            target.track.id,
+                                            target.index
+                                        )
+                                    }.onSuccess {
+                                        pendingUndo = null
+                                        catalog.listById(listId)?.tracks?.let {
+                                            playback.syncCollectionQueue(config, sourceKey, it)
+                                        }
+                                        message = "Se restauró el tema en su posición."
+                                    }.onFailure {
+                                        actionError = writeErrorMessage(it)
+                                    }
+                                    undoBusy = false
+                                }
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                )
             }
         }
     }
@@ -440,181 +599,137 @@ fun MobilePlaylistScreen(
         }
     }
 
-    trackToRemove?.let { target ->
-        Dialog(onDismissRequest = { trackToRemove = null }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MobileSurface)
-                    .padding(20.dp)
-            ) {
-                Text(
-                    text = "¿Quitar de la playlist?",
-                    color = MobileText,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = target.displayTitle,
-                    color = MobileTextSecondary,
-                    fontSize = 14.sp
-                )
-                Spacer(modifier = Modifier.height(18.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Text(
-                        text = "Cancelar",
-                        color = MobileTextSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !busy) { trackToRemove = null }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(
-                        text = if (busy) "Quitando…" else "Quitar",
-                        color = AppError,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !busy) {
-                                busy = true
-                                actionError = null
-                                message = null
-                                scope.launch {
-                                    runCatching { catalog.removeTrackFromList(listId, target.id) }
-                                        .onSuccess { message = "Se quitó el tema." }
-                                        .onFailure { actionError = writeErrorMessage(it) }
-                                    busy = false
-                                    trackToRemove = null
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlaylistActionPill(
-    label: String,
-    icon: TvIcon,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(23.dp))
-            .background(MobileSurface)
-            .border(1.dp, MobileLine, RoundedCornerShape(23.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        TvIconView(icon = icon, tint = MobileText, modifier = Modifier.size(16.dp))
-        Text(
-            text = label,
-            color = MobileText,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
 }
 
 @Composable
 private fun PlaylistTrackRow(
     number: Int,
+    trackCount: Int,
     track: Track,
     canEdit: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
     onPlay: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
+    onReorder: (from: Int, to: Int) -> Unit,
     onRemove: () -> Unit,
-    onAddToQueue: () -> Unit,
-    onAddToPlaylist: () -> Unit,
     liked: Boolean = false,
     onToggleLike: (() -> Unit)? = null
 ) {
-    Row(
+    val density = LocalDensity.current
+    val rowHeightPx = with(density) { 60.dp.toPx() }
+    val removeThresholdPx = with(density) { 88.dp.toPx() }
+    var swipeOffset by remember(track.id) { mutableFloatStateOf(0f) }
+    var dragOffset by remember(track.id) { mutableFloatStateOf(0f) }
+    var dragging by remember(track.id) { mutableStateOf(false) }
+    val fromIndex = number - 1
+
+    val swipeModifier = if (canEdit) {
+        Modifier.pointerInput(track.id, canEdit) {
+            detectHorizontalDragGestures(
+                onHorizontalDrag = { change, dragAmount ->
+                    change.consume()
+                    swipeOffset = (swipeOffset + dragAmount).coerceIn(-rowHeightPx * 3f, 0f)
+                },
+                onDragEnd = {
+                    val shouldRemove = swipeOffset <= -removeThresholdPx
+                    swipeOffset = 0f
+                    if (shouldRemove) onRemove()
+                },
+                onDragCancel = { swipeOffset = 0f }
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onPlay)
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .height(60.dp)
+            .then(swipeModifier)
     ) {
-        Text(
-            text = number.toString(),
-            color = MobileTextSecondary,
-            fontSize = 13.sp,
-            modifier = Modifier.size(24.dp)
-        )
-        Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .graphicsLayer {
+                    translationX = swipeOffset
+                    translationY = if (dragging) dragOffset else 0f
+                }
+                .zIndex(if (dragging) 1f else 0f)
+                .clickable(onClick = onPlay)
+                .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = track.displayTitle,
-                color = MobileText,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val duration = formatTrackDuration(track.durationSeconds)
-            Text(
-                text = if (duration.isEmpty()) track.displayArtist else "${track.displayArtist} • $duration",
+                text = number.toString(),
                 color = MobileTextSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                fontSize = 13.sp,
+                modifier = Modifier.size(24.dp)
             )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.displayTitle,
+                    color = MobileText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val duration = formatTrackDuration(track.durationSeconds)
+                Text(
+                    text = if (duration.isEmpty()) track.displayArtist else "${track.displayArtist} • $duration",
+                    color = MobileTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (onToggleLike != null) {
+                MobileLikeButton(
+                    track = track,
+                    liked = liked,
+                    onClick = onToggleLike,
+                    size = 36.dp
+                )
+            }
+            if (canEdit) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .pointerInput(track.id, fromIndex, trackCount) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    dragging = true
+                                    dragOffset = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragOffset += amount.y
+                                },
+                                onDragEnd = {
+                                    val target = (fromIndex + (dragOffset / rowHeightPx).roundToInt())
+                                        .coerceIn(0, (trackCount - 1).coerceAtLeast(0))
+                                    dragging = false
+                                    dragOffset = 0f
+                                    if (target != fromIndex) onReorder(fromIndex, target)
+                                },
+                                onDragCancel = {
+                                    dragging = false
+                                    dragOffset = 0f
+                                }
+                            )
+                        }
+                        .semantics { contentDescription = "Reordenar ${track.displayTitle}" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    TvIconView(
+                        icon = TvIcon.DRAG,
+                        tint = MobileTextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         }
-        if (onToggleLike != null) {
-            MobileLikeButton(
-                track = track,
-                liked = liked,
-                onClick = onToggleLike,
-                size = 36.dp
-            )
-        }
-        if (canEdit) {
-            MobileIconButton(
-                icon = TvIcon.UP,
-                contentDescription = "Subir ${track.displayTitle}",
-                onClick = onMoveUp,
-                size = 32.dp,
-                enabled = canMoveUp,
-                tint = MobileTextSecondary
-            )
-            MobileIconButton(
-                icon = TvIcon.DOWN,
-                contentDescription = "Bajar ${track.displayTitle}",
-                onClick = onMoveDown,
-                size = 32.dp,
-                enabled = canMoveDown,
-                tint = MobileTextSecondary
-            )
-            MobileIconButton(
-                icon = TvIcon.TRASH,
-                contentDescription = "Quitar ${track.displayTitle}",
-                onClick = onRemove,
-                size = 32.dp,
-                tint = MobileTextSecondary
-            )
-        }
-        MobileTrackOverflowMenu(
-            trackTitle = track.displayTitle,
-            onAddToQueue = onAddToQueue,
-            onAddToPlaylist = onAddToPlaylist
-        )
     }
 }
 
@@ -635,7 +750,7 @@ private fun RenamePlaylistDialog(
                 .padding(20.dp)
         ) {
             Text(
-                text = "Renombrar playlist",
+                text = "Editar playlist",
                 color = MobileText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold

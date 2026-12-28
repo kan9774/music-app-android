@@ -444,6 +444,22 @@ class CatalogState(
         persistSnapshot()
     }
 
+    /**
+     * Deshace un "quitar": vuelve a agregar el tema y lo devuelve a su posición
+     * original dentro de la playlist.
+     */
+    suspend fun restoreTrackToList(id: Int, trackId: String, index: Int) {
+        addTracksToList(id, listOf(trackId))
+        val current = listById(id) ?: return
+        val existing = current.tracks.map { it.id }
+        val desired = existing.filterNot { it == trackId }.toMutableList()
+        val target = index.coerceIn(0, desired.size)
+        desired.add(target, trackId)
+        if (desired != existing) {
+            reorderListTracks(id, desired)
+        }
+    }
+
     suspend fun reorderListTracks(id: Int, trackIds: List<String>) {
         val etag = listById(id)?.etag
         val result = mutate { writeClient.reorderTracks(id, trackIds, etag) }

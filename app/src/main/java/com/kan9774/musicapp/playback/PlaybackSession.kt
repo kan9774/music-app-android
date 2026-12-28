@@ -59,7 +59,9 @@ data class PlaybackUiState(
     val errorMessage: String? = null,
     val hasNext: Boolean = false,
     val hasPrevious: Boolean = false,
-    val queueEntries: List<QueueEntryUi> = emptyList()
+    val queueEntries: List<QueueEntryUi> = emptyList(),
+    /** Origen de la cola actual (playlist, álbum, género o biblioteca). */
+    val sourceKey: String? = null
 )
 
 /**
@@ -73,6 +75,7 @@ class PlaybackSession(private val appContext: Context) {
     private var pendingAction: (() -> Unit)? = null
     private var queueGeneration = 0
     private var lastError: String? = null
+    private var activeSourceKey: String? = null
 
     var state by mutableStateOf(PlaybackUiState())
         private set
@@ -160,7 +163,8 @@ class PlaybackSession(private val appContext: Context) {
         loadedTracks: List<Track>,
         selectedTrackId: String,
         nextOffset: Int,
-        hasMore: Boolean
+        hasMore: Boolean,
+        sourceKey: String? = null
     ) {
         val plan = QueueLogic.planFromLoaded(loadedTracks, selectedTrackId) ?: return
         val generation = ++queueGeneration
@@ -169,6 +173,7 @@ class PlaybackSession(private val appContext: Context) {
             val ctrl = controller
             if (ctrl != null) {
                 lastError = null
+                activeSourceKey = sourceKey
                 val pendingManual = pendingManualItems(ctrl)
                 val base = plan.tracks.map { playbackMediaItem(config, it, isManual = false) }
                 val items = if (pendingManual.isEmpty()) {
@@ -205,7 +210,8 @@ class PlaybackSession(private val appContext: Context) {
         tracks: List<Track>,
         selectedTrackId: String?,
         shuffleAll: Boolean = false,
-        random: Random = Random.Default
+        random: Random = Random.Default,
+        sourceKey: String? = null
     ) {
         if (tracks.isEmpty()) return
         val shuffleActive = shuffleAll || (controller?.shuffleModeEnabled ?: state.shuffleEnabled)
@@ -224,6 +230,7 @@ class PlaybackSession(private val appContext: Context) {
             val ctrl = controller
             if (ctrl != null && generation == queueGeneration) {
                 lastError = null
+                activeSourceKey = sourceKey
                 val pendingManual = pendingManualItems(ctrl)
                 val base = plan.tracks.map { playbackMediaItem(config, it, isManual = false) }
                 val items = if (pendingManual.isEmpty()) {
@@ -263,6 +270,7 @@ class PlaybackSession(private val appContext: Context) {
                 val item = playbackMediaItem(config, track, isManual = true)
                 val hasCurrent = ctrl.currentMediaItem != null && ctrl.mediaItemCount > 0
                 if (!hasCurrent) {
+                    activeSourceKey = null
                     ctrl.setMediaItems(listOf(item), 0, 0L)
                     ctrl.setPlayWhenReady(true)
                     ctrl.prepare()
@@ -316,6 +324,38 @@ class PlaybackSession(private val appContext: Context) {
         if (!move.changed) return
         ctrl.moveMediaItem(move.from, move.to)
         persistQueue()
+        refresh()
+    }
+
+    /**
+     * Actualiza la cola cuando cambia el contenido de la lista que está sonando
+     * (reordenar, quitar o deshacer). Conserva el tema actual, su posición y los
+     * temas agregados a mano a continuación.
+     */
+    fun syncCollectionQueue(
+        config: ConnectionConfig,
+        sourceKey: String,
+        tracks: List<Track>
+    ) {
+        if (activeSourceKey != sourceKey) return
+        val ctrl = controller ?: return
+        if (ctrl.mediaItemCount == 0 || tracks.isEmpty()) return
+        val currentId = ctrl.currentMediaItem?.mediaId ?: return
+        val currentIndex = tracks.indexOfFirst { it.id == currentId }
+        if (currentIndex < 0) return
+        val currentPosition = ctrl.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = ctrl.playWhenReady
+        val pendingManual = pendingManualItems(ctrl)
+        val base = tracks.map { playbackMediaItem(config, it, isManual = false) }
+        val items = if (pendingManual.isEmpty()) {
+            base
+        } else {
+            base.toMutableList().apply {
+                addAll((currentIndex + 1).coerceAtMost(size), pendingManual)
+            }
+        }
+        ctrl.setMediaItems(items, currentIndex, currentPosition)
+        ctrl.setPlayWhenReady(wasPlaying)
         refresh()
     }
 
@@ -466,6 +506,7 @@ class PlaybackSession(private val appContext: Context) {
         queueGeneration++
         pendingAction = null
         lastError = null
+        activeSourceKey = null
         controller?.run {
             stop()
             clearMediaItems()
@@ -537,7 +578,8 @@ class PlaybackSession(private val appContext: Context) {
             errorMessage = lastError,
             hasNext = ctrl.hasNextMediaItem() || (repeat == RepeatMode.ALL && count > 0),
             hasPrevious = ctrl.hasPreviousMediaItem() || (repeat == RepeatMode.ALL && count > 0),
-            queueEntries = queueEntries
+            queueEntries = queueEntries,
+            sourceKey = activeSourceKey
         )
         persistQueue()
     }

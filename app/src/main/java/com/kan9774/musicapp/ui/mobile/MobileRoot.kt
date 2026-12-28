@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -56,6 +57,7 @@ import com.kan9774.musicapp.ui.AppOnAccent
 import com.kan9774.musicapp.ui.CollectionDetail
 import com.kan9774.musicapp.ui.ConnectionScreen
 import com.kan9774.musicapp.ui.HomeRowModel
+import com.kan9774.musicapp.ui.InterFontFamily
 import com.kan9774.musicapp.ui.LocalAccent
 import com.kan9774.musicapp.ui.PlayerCover
 import com.kan9774.musicapp.ui.TvIcon
@@ -153,7 +155,10 @@ fun MobileMusicAppRoot(
         profileName = newProfileName.takeIf { it.isNotBlank() }
     }
 
-    CompositionLocalProvider(LocalAccent provides accent.color) {
+    CompositionLocalProvider(
+        LocalAccent provides accent.color,
+        LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = InterFontFamily)
+    ) {
         val current = connection
         val showAccess = current == null || addingDevice || accessLink != null || pendingResume != null
         when {
@@ -270,7 +275,8 @@ fun MobileApp(
             loadedTracks = catalog.tracks,
             selectedTrackId = track.id,
             nextOffset = catalog.tracks.size,
-            hasMore = false
+            hasMore = false,
+            sourceKey = "library"
         )
     }
 
@@ -327,50 +333,70 @@ fun MobileApp(
                     ) {
                         val currentRoute = route
                         when {
-                            currentRoute is MobileRoute.Detail -> MobileDetailScreen(
-                                config = config,
-                                catalog = catalog,
-                                detail = currentRoute.detail,
-                                onBack = { route = currentRoute.back },
-                                onPlay = { tracks, selectedTrackId, shuffleAll ->
-                                    playback.playCollection(
-                                        config = config,
-                                        tracks = tracks,
-                                        selectedTrackId = selectedTrackId,
-                                        shuffleAll = shuffleAll
-                                    )
-                                },
-                                onToggleLike = ::toggleLike,
-                                onAddToQueue = ::addToQueue,
-                                onAddToPlaylist = { addToPlaylistTrack = it }
-                            )
+                            currentRoute is MobileRoute.Detail -> {
+                                val sourceKey = detailSourceKey(currentRoute.detail.key)
+                                MobileDetailScreen(
+                                    config = config,
+                                    catalog = catalog,
+                                    playback = playback,
+                                    detail = currentRoute.detail,
+                                    onBack = { route = currentRoute.back },
+                                    onPlay = { tracks, selectedTrackId, shuffleAll ->
+                                        playback.playCollection(
+                                            config = config,
+                                            tracks = tracks,
+                                            selectedTrackId = selectedTrackId,
+                                            shuffleAll = shuffleAll,
+                                            sourceKey = sourceKey
+                                        )
+                                    },
+                                    onToggleLike = ::toggleLike,
+                                    onAddToQueue = ::addToQueue,
+                                    onAddToPlaylist = { addToPlaylistTrack = it }
+                                )
+                            }
 
-                            currentRoute is MobileRoute.Playlist -> MobilePlaylistScreen(
-                                config = config,
-                                catalog = catalog,
-                                listId = currentRoute.listId,
-                                startAdding = currentRoute.startAdding,
-                                onBack = { route = currentRoute.back },
-                                onPlayTrack = { list: CatalogList, track: Track ->
-                                    playback.playCollection(
-                                        config = config,
-                                        tracks = list.tracks,
-                                        selectedTrackId = track.id,
-                                        shuffleAll = false
-                                    )
-                                },
-                                onPlayAll = { list: CatalogList ->
-                                    playback.playCollection(
-                                        config = config,
-                                        tracks = list.tracks,
-                                        selectedTrackId = list.tracks.firstOrNull()?.id,
-                                        shuffleAll = false
-                                    )
-                                },
-                                onAddToQueue = ::addToQueue,
-                                onAddToPlaylist = { addToPlaylistTrack = it },
-                                onToggleLike = ::toggleLike
-                            )
+                            currentRoute is MobileRoute.Playlist -> {
+                                val sourceKey = playlistSourceKey(currentRoute.listId)
+                                MobilePlaylistScreen(
+                                    config = config,
+                                    catalog = catalog,
+                                    playback = playback,
+                                    listId = currentRoute.listId,
+                                    startAdding = currentRoute.startAdding,
+                                    onBack = { route = currentRoute.back },
+                                    onPlayTrack = { list: CatalogList, track: Track ->
+                                        playback.playCollection(
+                                            config = config,
+                                            tracks = list.tracks,
+                                            selectedTrackId = track.id,
+                                            shuffleAll = false,
+                                            sourceKey = sourceKey
+                                        )
+                                    },
+                                    onPlayAll = { list: CatalogList ->
+                                        playback.playCollection(
+                                            config = config,
+                                            tracks = list.tracks,
+                                            selectedTrackId = list.tracks.firstOrNull()?.id,
+                                            shuffleAll = false,
+                                            sourceKey = sourceKey
+                                        )
+                                    },
+                                    onPlayShuffle = { list: CatalogList ->
+                                        playback.playCollection(
+                                            config = config,
+                                            tracks = list.tracks,
+                                            selectedTrackId = null,
+                                            shuffleAll = true,
+                                            sourceKey = sourceKey
+                                        )
+                                    },
+                                    onAddToQueue = ::addToQueue,
+                                    onAddToPlaylist = { addToPlaylistTrack = it },
+                                    onToggleLike = ::toggleLike
+                                )
+                            }
 
                             currentRoute is MobileRoute.RowAll -> MobileRowAllScreen(
                                 config = config,
@@ -433,7 +459,8 @@ fun MobileApp(
                                             config = config,
                                             tracks = catalog.likedTracks,
                                             selectedTrackId = track.id,
-                                            shuffleAll = false
+                                            shuffleAll = false,
+                                            sourceKey = "likes"
                                         )
                                     },
                                     onPlayLikes = { selectedTrackId, shuffleAll ->
@@ -441,7 +468,8 @@ fun MobileApp(
                                             config = config,
                                             tracks = catalog.likedTracks,
                                             selectedTrackId = selectedTrackId,
-                                            shuffleAll = shuffleAll
+                                            shuffleAll = shuffleAll,
+                                            sourceKey = "likes"
                                         )
                                     },
                                     onOpenPlaylist = { id -> route = MobileRoute.Playlist(id) },
@@ -571,7 +599,7 @@ private fun MobileBottomBar(
         ) {
             MobileTab.entries.forEach { item ->
                 val isSelected = item == selected
-                val tint = if (isSelected) accent else MobileTextSecondary
+                val tint = if (isSelected) MobileText else MobileTextSecondary
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -580,10 +608,11 @@ private fun MobileBottomBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    TvIconView(
-                        icon = item.icon,
+                    MobileTabIcon(
+                        tab = item,
+                        selected = isSelected,
                         tint = tint,
-                        modifier = Modifier.size(23.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                     Text(
                         text = item.label,

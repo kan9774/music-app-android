@@ -36,7 +36,10 @@ enum class TvIcon {
     DOWN,
     TRASH,
     HEART,
-    HEART_FILLED
+    HEART_FILLED,
+    SHARE,
+    DRAG,
+    PLAYLIST_ADD
 }
 
 /** Íconos vectoriales mínimos dibujados con Canvas, sin dependencias extra. */
@@ -287,6 +290,35 @@ private fun DrawScope.drawIcon(icon: TvIcon, tint: Color) {
             } else {
                 drawPath(heart, tint, style = line)
             }
+        }
+
+        // Ícono estándar de Android para compartir (tres nodos conectados).
+        TvIcon.SHARE -> {
+            val dot = s * 0.095f
+            val left = pt(0.25f, 0.5f)
+            val topRight = pt(0.75f, 0.22f)
+            val bottomRight = pt(0.75f, 0.78f)
+            drawLine(tint, left, topRight, stroke * 0.9f, StrokeCap.Round)
+            drawLine(tint, left, bottomRight, stroke * 0.9f, StrokeCap.Round)
+            drawCircle(tint, radius = dot, center = left)
+            drawCircle(tint, radius = dot, center = topRight)
+            drawCircle(tint, radius = dot, center = bottomRight)
+        }
+
+        // Asa de tres rayitas para arrastrar y reordenar.
+        TvIcon.DRAG -> {
+            drawLine(tint, pt(0.18f, 0.28f), pt(0.82f, 0.28f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.18f, 0.5f), pt(0.82f, 0.5f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.18f, 0.72f), pt(0.82f, 0.72f), stroke, StrokeCap.Round)
+        }
+
+        // Lista con signo más: agregar a playlist.
+        TvIcon.PLAYLIST_ADD -> {
+            drawLine(tint, pt(0.16f, 0.28f), pt(0.62f, 0.28f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.16f, 0.5f), pt(0.62f, 0.5f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.16f, 0.72f), pt(0.46f, 0.72f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.76f, 0.56f), pt(0.76f, 0.88f), stroke, StrokeCap.Round)
+            drawLine(tint, pt(0.6f, 0.72f), pt(0.92f, 0.72f), stroke, StrokeCap.Round)
         }
     }
 }

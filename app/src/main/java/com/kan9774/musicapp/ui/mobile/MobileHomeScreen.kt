@@ -51,6 +51,7 @@ import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.Track
 import com.kan9774.musicapp.catalog.CatalogState
+import com.kan9774.musicapp.playback.PlaybackSession
 import com.kan9774.musicapp.ui.AppOnAccent
 import com.kan9774.musicapp.ui.CollectionArtwork
 import com.kan9774.musicapp.ui.CollectionDetail
@@ -405,6 +406,7 @@ fun MobileRowAllScreen(
 fun MobileDetailScreen(
     config: ConnectionConfig,
     catalog: CatalogState,
+    playback: PlaybackSession,
     detail: CollectionDetail,
     onBack: () -> Unit,
     onPlay: (tracks: List<Track>, selectedTrackId: String?, shuffleAll: Boolean) -> Unit,
@@ -412,6 +414,11 @@ fun MobileDetailScreen(
     onAddToQueue: (Track) -> Unit = {},
     onAddToPlaylist: (Track) -> Unit = {}
 ) {
+    val sourceKey = detailSourceKey(detail.key)
+    val playbackState = playback.state
+    val isThisActive = isSourceActive(playbackState, sourceKey)
+    val showPause = playButtonShowsPause(playbackState, sourceKey)
+    val showNowPlaying = showsNowPlaying(playbackState, sourceKey)
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -441,64 +448,72 @@ fun MobileDetailScreen(
                         sizeDp = 220.dp
                     )
                     Spacer(modifier = Modifier.height(18.dp))
-                    Text(
-                        text = detail.title,
-                        color = MobileText,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${mobileCountLabel(detail.tracks.size)} • ${collectionTypeLabel(detail.kind)}",
-                        color = MobileTextSecondary,
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(18.dp))
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(23.dp))
-                                .background(MobileSurface)
-                                .border(1.dp, MobileLine, RoundedCornerShape(23.dp))
-                                .clickable { onPlay(detail.tracks, null, true) }
-                                .padding(horizontal = 16.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            TvIconView(
-                                icon = TvIcon.SHUFFLE,
-                                tint = MobileText,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        Text(
+                            text = detail.title,
+                            color = MobileText,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Start,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = mobileCountLabel(detail.tracks.size),
+                            color = MobileTextSecondary,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.End
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (showNowPlaying) {
                             Text(
-                                text = "Aleatorio",
-                                color = MobileText,
-                                fontSize = 14.sp,
+                                text = "Sonando ahora",
+                                color = LocalAccent.current,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                        Spacer(modifier = Modifier.weight(1f))
+                        MobileIconButton(
+                            icon = TvIcon.SHUFFLE,
+                            contentDescription = "Aleatorio",
+                            onClick = { onPlay(detail.tracks, null, true) },
+                            size = 48.dp,
+                            enabled = detail.tracks.isNotEmpty(),
+                            tint = MobileText
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(64.dp)
                                 .clip(CircleShape)
                                 .background(LocalAccent.current)
-                                .clickable {
-                                    onPlay(detail.tracks, detail.tracks.firstOrNull()?.id, false)
+                                .clickable(enabled = detail.tracks.isNotEmpty()) {
+                                    if (isThisActive) {
+                                        playback.togglePlayPause()
+                                    } else {
+                                        onPlay(detail.tracks, detail.tracks.firstOrNull()?.id, false)
+                                    }
                                 }
-                                .semantics { contentDescription = "Reproducir" },
+                                .semantics {
+                                    contentDescription = if (showPause) "Pausar" else "Reproducir"
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             TvIconView(
-                                icon = TvIcon.PLAY,
+                                icon = if (showPause) TvIcon.PAUSE else TvIcon.PLAY,
                                 tint = AppOnAccent,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(28.dp)
                             )
                         }
                     }

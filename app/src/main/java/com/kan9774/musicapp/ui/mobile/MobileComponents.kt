@@ -93,7 +93,7 @@ fun MobileBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Text(
             text = "‹ volver",
-            color = LocalAccent.current,
+            color = MobileText,
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium
         )
@@ -193,15 +193,35 @@ fun MobileTrackRow(
             )
         }
         if (onToggleLike != null) {
-            MobileLikeButton(track = track, liked = liked, onClick = onToggleLike)
+            MobileLikeButton(track = track, liked = liked, onClick = onToggleLike, size = 36.dp)
         }
-        if (onAddToQueue != null || onAddToPlaylist != null) {
-            MobileTrackOverflowMenu(
-                trackTitle = track.displayTitle,
-                onAddToQueue = onAddToQueue ?: {},
-                onAddToPlaylist = onAddToPlaylist ?: {}
-            )
-        }
+        MobileTrackActions(onAddToQueue = onAddToQueue, onAddToPlaylist = onAddToPlaylist)
+    }
+}
+
+/** Acciones de fila como íconos: agregar a la cola y agregar a playlist. */
+@Composable
+private fun MobileTrackActions(
+    onAddToQueue: (() -> Unit)?,
+    onAddToPlaylist: (() -> Unit)?
+) {
+    if (onAddToQueue != null) {
+        MobileIconButton(
+            icon = TvIcon.QUEUE,
+            contentDescription = "Agregar a la cola",
+            onClick = onAddToQueue,
+            size = 32.dp,
+            tint = MobileTextSecondary
+        )
+    }
+    if (onAddToPlaylist != null) {
+        MobileIconButton(
+            icon = TvIcon.PLAYLIST_ADD,
+            contentDescription = "Agregar a playlist",
+            onClick = onAddToPlaylist,
+            size = 32.dp,
+            tint = MobileTextSecondary
+        )
     }
 }
 
@@ -258,15 +278,9 @@ fun MobileNumberedTrackRow(
             )
         }
         if (onToggleLike != null) {
-            MobileLikeButton(track = track, liked = liked, onClick = onToggleLike)
+            MobileLikeButton(track = track, liked = liked, onClick = onToggleLike, size = 36.dp)
         }
-        if (onAddToQueue != null || onAddToPlaylist != null) {
-            MobileTrackOverflowMenu(
-                trackTitle = track.displayTitle,
-                onAddToQueue = onAddToQueue ?: {},
-                onAddToPlaylist = onAddToPlaylist ?: {}
-            )
-        }
+        MobileTrackActions(onAddToQueue = onAddToQueue, onAddToPlaylist = onAddToPlaylist)
     }
 }
 

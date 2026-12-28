@@ -15,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -46,6 +47,7 @@ import com.kan9774.musicapp.ui.CrashScreen
 import com.kan9774.musicapp.ui.FocusRequest
 import com.kan9774.musicapp.ui.FocusTarget
 import com.kan9774.musicapp.ui.HomeRowModel
+import com.kan9774.musicapp.ui.InterTypography
 import com.kan9774.musicapp.ui.LocalAccent
 import com.kan9774.musicapp.ui.MainScaffold
 import com.kan9774.musicapp.ui.MainSection
@@ -91,7 +93,9 @@ class MainActivity : ComponentActivity() {
                     onBackground = AppText,
                     onSurface = AppText,
                     error = AppError
-                )
+                ),
+                // Inter en toda la app de celular; en TV se conserva la tipografía original.
+                typography = if (tv) Typography() else InterTypography
             ) {
                 // En Android TV mantener la pantalla encendida solo mientras haya
                 // reproducción activa (también durante la carga del siguiente tema).
