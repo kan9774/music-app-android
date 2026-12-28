@@ -60,8 +60,8 @@ class MainActivity : ComponentActivity() {
         CrashReporter.install(applicationContext)
         super.onCreate(savedInstanceState)
         playback = PlaybackSession(applicationContext)
-        captureInviteIntent(intent)
         val tv = isTelevision()
+        if (!tv) captureInviteIntent(intent)
         if (!tv) {
             // Interfaz de celular: dibujar detrás de las barras del sistema y la cámara,
             // con íconos claros sobre el fondo casi negro.
