@@ -59,7 +59,8 @@ fun MainScaffold(
     onHomeFocus: (String) -> Unit,
     onFocusMenu: () -> Unit,
     onFocusNowPlaying: () -> Unit,
-    onNowPlayingUp: () -> Unit
+    onNowPlayingUp: () -> Unit,
+    onToggleLike: (Track) -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
     Row(
@@ -105,10 +106,12 @@ fun MainScaffold(
                         if (detail != null) {
                             DetailScreen(
                                 config = config,
+                                catalog = catalog,
                                 detail = detail,
                                 focusRequest = focusRequest,
                                 onBack = onCloseDetail,
-                                onPlay = onPlayDetail
+                                onPlay = onPlayDetail,
+                                onToggleLike = onToggleLike
                             )
                         } else if (homeGrid != null) {
                             HomeGridScreen(
@@ -137,7 +140,8 @@ fun MainScaffold(
                                     gridState = libraryGridState,
                                     focusRequest = focusRequest,
                                     onFocusTrack = onLibraryFocus,
-                                    onPlayTrack = onPlayLibraryTrack
+                                    onPlayTrack = onPlayLibraryTrack,
+                                    onToggleLike = onToggleLike
                                 )
 
                                 MainSection.SETTINGS -> SettingsScreen(

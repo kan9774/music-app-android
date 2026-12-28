@@ -130,8 +130,9 @@ fun MobileMusicAppRoot(
         val current = connection
         val cat = catalog
         val showAccess = addingDevice || accessLink != null || pendingResume != null
-        if (current != null && !editingConnection && !showAccess && cat != null && !cat.loaded) {
-            cat.refresh()
+        if (current != null && !editingConnection && !showAccess && cat != null) {
+            if (!cat.loaded) launch { cat.refresh() }
+            launch { cat.refreshLikes() }
         }
     }
 
@@ -247,6 +248,12 @@ fun MobileApp(
         toast("Agregado a la cola")
     }
 
+    fun toggleLike(track: Track) {
+        scope.launch {
+            catalog.toggleLike(track)?.let { message -> toast(message) }
+        }
+    }
+
     fun openCollectionOrPlaylist(opened: CollectionDetail): MobileRoute {
         if (opened.kind == HomeRowKind.LISTS) {
             val id = opened.key.removePrefix("list:").toIntOrNull()
@@ -305,6 +312,9 @@ fun MobileApp(
                     config = config,
                     playback = playback,
                     onClose = { showPlayer = false },
+                    likesSupported = catalog.likesSupported,
+                    liked = playbackState.currentTrackId?.let { it in catalog.likedIds } == true,
+                    onToggleLike = ::toggleLike,
                     onAddToQueue = ::addToQueue,
                     onAddToPlaylist = { addToPlaylistTrack = it }
                 )
@@ -319,6 +329,7 @@ fun MobileApp(
                         when {
                             currentRoute is MobileRoute.Detail -> MobileDetailScreen(
                                 config = config,
+                                catalog = catalog,
                                 detail = currentRoute.detail,
                                 onBack = { route = currentRoute.back },
                                 onPlay = { tracks, selectedTrackId, shuffleAll ->
@@ -329,6 +340,7 @@ fun MobileApp(
                                         shuffleAll = shuffleAll
                                     )
                                 },
+                                onToggleLike = ::toggleLike,
                                 onAddToQueue = ::addToQueue,
                                 onAddToPlaylist = { addToPlaylistTrack = it }
                             )
@@ -356,7 +368,8 @@ fun MobileApp(
                                     )
                                 },
                                 onAddToQueue = ::addToQueue,
-                                onAddToPlaylist = { addToPlaylistTrack = it }
+                                onAddToPlaylist = { addToPlaylistTrack = it },
+                                onToggleLike = ::toggleLike
                             )
 
                             currentRoute is MobileRoute.RowAll -> MobileRowAllScreen(
@@ -404,6 +417,7 @@ fun MobileApp(
                                     onPlayTrack = ::playFromLibrary,
                                     onAddToQueue = ::addToQueue,
                                     onAddToPlaylist = { addToPlaylistTrack = it },
+                                    onToggleLike = ::toggleLike,
                                     onOpenSettings = { route = MobileRoute.Settings }
                                 )
 
@@ -413,6 +427,23 @@ fun MobileApp(
                                     onPlayTrack = ::playFromLibrary,
                                     onAddToQueue = ::addToQueue,
                                     onAddToPlaylist = { addToPlaylistTrack = it },
+                                    onToggleLike = ::toggleLike,
+                                    onPlayLikedTrack = { track ->
+                                        playback.playCollection(
+                                            config = config,
+                                            tracks = catalog.likedTracks,
+                                            selectedTrackId = track.id,
+                                            shuffleAll = false
+                                        )
+                                    },
+                                    onPlayLikes = { selectedTrackId, shuffleAll ->
+                                        playback.playCollection(
+                                            config = config,
+                                            tracks = catalog.likedTracks,
+                                            selectedTrackId = selectedTrackId,
+                                            shuffleAll = shuffleAll
+                                        )
+                                    },
                                     onOpenPlaylist = { id -> route = MobileRoute.Playlist(id) },
                                     onOpenCollection = { opened ->
                                         route = openCollectionOrPlaylist(opened)

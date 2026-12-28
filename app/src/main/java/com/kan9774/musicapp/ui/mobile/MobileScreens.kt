@@ -58,6 +58,7 @@ fun MobileSearchScreen(
     onPlayTrack: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    onToggleLike: (Track) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -183,6 +184,12 @@ fun MobileSearchScreen(
                             onClick = {
                                 keyboard?.hide()
                                 onPlayTrack(track)
+                            },
+                            liked = track.id in catalog.likedIds,
+                            onToggleLike = if (catalog.likesSupported) {
+                                { onToggleLike(track) }
+                            } else {
+                                null
                             },
                             onAddToQueue = { onAddToQueue(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) }

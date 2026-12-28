@@ -71,6 +71,7 @@ private fun mobileCountLabel(count: Int): String =
     if (count == 1) "1 tema" else "$count temas"
 
 private fun collectionTypeLabel(kind: HomeRowKind): String = when (kind) {
+    HomeRowKind.LIKES -> "Lista"
     HomeRowKind.LISTS -> "Lista"
     HomeRowKind.ALBUMS -> "Álbum"
     HomeRowKind.GENRES -> "Género"
@@ -403,9 +404,11 @@ fun MobileRowAllScreen(
 @Composable
 fun MobileDetailScreen(
     config: ConnectionConfig,
+    catalog: CatalogState,
     detail: CollectionDetail,
     onBack: () -> Unit,
     onPlay: (tracks: List<Track>, selectedTrackId: String?, shuffleAll: Boolean) -> Unit,
+    onToggleLike: (Track) -> Unit = {},
     onAddToQueue: (Track) -> Unit = {},
     onAddToPlaylist: (Track) -> Unit = {}
 ) {
@@ -517,6 +520,12 @@ fun MobileDetailScreen(
                         number = index + 1,
                         track = track,
                         onClick = { onPlay(detail.tracks, track.id, false) },
+                        liked = track.id in catalog.likedIds,
+                        onToggleLike = if (catalog.likesSupported) {
+                            { onToggleLike(track) }
+                        } else {
+                            null
+                        },
                         onAddToQueue = { onAddToQueue(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) }
                     )

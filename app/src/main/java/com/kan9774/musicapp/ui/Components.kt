@@ -110,7 +110,8 @@ fun TvIconButton(
     focusRequester: FocusRequester? = null,
     onFocused: () -> Unit = {},
     outerBorder: Boolean = true,
-    keepFocusWhenDisabled: Boolean = false
+    keepFocusWhenDisabled: Boolean = false,
+    iconTint: Color? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val accentColor = LocalAccent.current
@@ -122,6 +123,7 @@ fun TvIconButton(
     }
     val tint = when {
         !enabled -> AppTextSecondary.copy(alpha = 0.45f)
+        iconTint != null -> iconTint
         accent -> AppOnAccent
         else -> AppText
     }

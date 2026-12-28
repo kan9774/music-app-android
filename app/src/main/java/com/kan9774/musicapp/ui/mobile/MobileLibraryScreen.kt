@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,10 +63,17 @@ enum class MobileLibrarySection(val label: String) {
     PLAYLISTS("Playlists"),
     ALBUMS("Álbumes"),
     ARTISTS("Artistas"),
-    DOWNLOADED("Descargado")
+    DOWNLOADED("Descargado"),
+    LIKES("Tus me gusta")
 }
 
 private fun countLabel(count: Int): String = if (count == 1) "1 tema" else "$count temas"
+
+/** Secciones visibles de Biblioteca: "Tus me gusta" solo si el servidor lo soporta. */
+fun visibleMobileLibrarySections(likesSupported: Boolean): List<MobileLibrarySection> =
+    MobileLibrarySection.entries.filter {
+        it != MobileLibrarySection.LIKES || likesSupported
+    }
 
 @Composable
 fun MobileLibraryScreen(
@@ -74,6 +82,9 @@ fun MobileLibraryScreen(
     onPlayTrack: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
+    onToggleLike: (Track) -> Unit,
+    onPlayLikedTrack: (Track) -> Unit,
+    onPlayLikes: (selectedTrackId: String?, shuffleAll: Boolean) -> Unit,
     onOpenPlaylist: (Int) -> Unit,
     onOpenCollection: (CollectionDetail) -> Unit,
     onOpenSettings: () -> Unit
@@ -83,6 +94,14 @@ fun MobileLibraryScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     var section by remember { mutableStateOf(MobileLibrarySection.MUSIC) }
     var query by remember { mutableStateOf("") }
+
+    val sections = visibleMobileLibrarySections(catalog.likesSupported)
+
+    LaunchedEffect(section, catalog.likesSupported) {
+        if (section == MobileLibrarySection.LIKES && catalog.likesSupported) {
+            catalog.refreshLikes()
+        }
+    }
 
     val albums = remember(catalog.tracks) { CatalogGrouping.albums(catalog.tracks) }
     val artists = remember(catalog.tracks) { CatalogGrouping.artists(catalog.tracks) }
@@ -98,6 +117,9 @@ fun MobileLibraryScreen(
     }
     val filteredArtists = remember(query, artists) {
         artists.filter { textMatchesQuery(it.title, query) }
+    }
+    val filteredLiked = remember(query, catalog.likedTracks) {
+        if (query.isBlank()) catalog.likedTracks else filterTracks(catalog.likedTracks, query)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -129,7 +151,7 @@ fun MobileLibraryScreen(
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            MobileLibrarySection.entries.forEach { item ->
+            sections.forEach { item ->
                 val selected = item == section
                 Box(
                     modifier = Modifier
@@ -259,6 +281,12 @@ fun MobileLibraryScreen(
                                     config = config,
                                     track = track,
                                     onClick = { onPlayTrack(track) },
+                                    liked = track.id in catalog.likedIds,
+                                    onToggleLike = if (catalog.likesSupported) {
+                                        { onToggleLike(track) }
+                                    } else {
+                                        null
+                                    },
                                     onAddToQueue = { onAddToQueue(track) },
                                     onAddToPlaylist = { onAddToPlaylist(track) }
                                 )
@@ -314,6 +342,99 @@ fun MobileLibraryScreen(
                         kind = HomeRowKind.ARTISTS,
                         onOpenCollection = onOpenCollection
                     )
+                }
+
+                section == MobileLibrarySection.LIKES -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (catalog.likedTracks.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                MobilePrimaryButton(
+                                    text = "Reproducir",
+                                    onClick = {
+                                        val first = filteredLiked.firstOrNull()?.id
+                                        if (first != null) onPlayLikes(first, false)
+                                    }
+                                )
+                                MobileSecondaryButton(
+                                    text = "Aleatorio",
+                                    onClick = { onPlayLikes(null, true) }
+                                )
+                            }
+                        }
+                        when {
+                            catalog.likesLoading && catalog.likedTracks.isEmpty() -> {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(color = accent)
+                                }
+                            }
+
+                            catalog.likesError != null && catalog.likedTracks.isEmpty() -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    ErrorBanner(message = catalog.likesError.orEmpty())
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    MobilePrimaryButton(
+                                        text = "Reintentar",
+                                        onClick = { scope.launch { catalog.refreshLikes() } }
+                                    )
+                                }
+                            }
+
+                            filteredLiked.isEmpty() -> {
+                                EmptyLibraryMessage(
+                                    if (catalog.likedTracks.isEmpty()) {
+                                        "Todavía no te gusta ningún tema."
+                                    } else {
+                                        "No se encontraron temas en Tus me gusta."
+                                    }
+                                )
+                            }
+
+                            else -> {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 16.dp)
+                                ) {
+                                    items(filteredLiked, key = { it.id }) { track ->
+                                        MobileTrackRow(
+                                            config = config,
+                                            track = track,
+                                            onClick = { onPlayLikedTrack(track) },
+                                            liked = true,
+                                            onToggleLike = { onToggleLike(track) },
+                                            onAddToQueue = { onAddToQueue(track) },
+                                            onAddToPlaylist = { onAddToPlaylist(track) }
+                                        )
+                                    }
+                                    item(key = "likes-count") {
+                                        Text(
+                                            text = countLabel(filteredLiked.size),
+                                            color = MobileTextSecondary,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(
+                                                horizontal = 16.dp,
+                                                vertical = 12.dp
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 else -> {

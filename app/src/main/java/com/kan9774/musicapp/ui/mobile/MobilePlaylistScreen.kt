@@ -78,7 +78,8 @@ fun MobilePlaylistScreen(
     onPlayTrack: (CatalogList, Track) -> Unit,
     onPlayAll: (CatalogList) -> Unit,
     onAddToQueue: (Track) -> Unit,
-    onAddToPlaylist: (Track) -> Unit
+    onAddToPlaylist: (Track) -> Unit,
+    onToggleLike: (Track) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val accent = LocalAccent.current
@@ -336,7 +337,13 @@ fun MobilePlaylistScreen(
                         },
                         onRemove = { trackToRemove = track },
                         onAddToQueue = { onAddToQueue(track) },
-                        onAddToPlaylist = { onAddToPlaylist(track) }
+                        onAddToPlaylist = { onAddToPlaylist(track) },
+                        liked = track.id in catalog.likedIds,
+                        onToggleLike = if (catalog.likesSupported) {
+                            { onToggleLike(track) }
+                        } else {
+                            null
+                        }
                     )
                     if (index < list.tracks.lastIndex) {
                         Box(
@@ -535,7 +542,9 @@ private fun PlaylistTrackRow(
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
     onAddToQueue: () -> Unit,
-    onAddToPlaylist: () -> Unit
+    onAddToPlaylist: () -> Unit,
+    liked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -566,6 +575,14 @@ private fun PlaylistTrackRow(
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (onToggleLike != null) {
+            MobileLikeButton(
+                track = track,
+                liked = liked,
+                onClick = onToggleLike,
+                size = 36.dp
             )
         }
         if (canEdit) {

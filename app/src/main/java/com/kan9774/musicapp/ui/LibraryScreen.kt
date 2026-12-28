@@ -40,7 +40,8 @@ fun LibraryScreen(
     gridState: LazyGridState,
     focusRequest: FocusRequest?,
     onFocusTrack: (String) -> Unit,
-    onPlayTrack: (Track) -> Unit
+    onPlayTrack: (Track) -> Unit,
+    onToggleLike: (Track) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val requesters = remember { HashMap<String, FocusRequester>() }
@@ -160,7 +161,13 @@ fun LibraryScreen(
                                 track = track,
                                 focusRequester = requester,
                                 onFocused = { onFocusTrack(track.id) },
-                                onClick = { onPlayTrack(track) }
+                                onClick = { onPlayTrack(track) },
+                                liked = track.id in catalog.likedIds,
+                                onToggleLike = if (catalog.likesSupported) {
+                                    { onToggleLike(track) }
+                                } else {
+                                    null
+                                }
                             )
                         }
                     }
@@ -176,13 +183,17 @@ private fun LibraryTrackRow(
     track: Track,
     focusRequester: FocusRequester,
     onFocused: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    liked: Boolean,
+    onToggleLike: (() -> Unit)?
 ) {
     TrackRow(
         config = config,
         track = track,
         focusRequester = focusRequester,
         onFocused = onFocused,
-        onClick = onClick
+        onClick = onClick,
+        liked = liked,
+        onToggleLike = onToggleLike
     )
 }

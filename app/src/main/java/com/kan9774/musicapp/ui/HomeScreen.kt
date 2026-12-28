@@ -1,7 +1,9 @@
 package com.kan9774.musicapp.ui
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,9 +77,13 @@ fun HomeScreen(
     }
 
     // Cada fila muestra como máximo HOME_ROW_ITEM_LIMIT elementos más la tarjeta "+".
-    val displayedRows = remember(rows) {
-        rows?.map { row ->
-            row.copy(cards = selectUpToLimit(row.cards) + listOf(plusCard(row.kind)))
+    // "Tus me gusta" aparece primero en Inicio solo si el servidor anuncia la capacidad.
+    val displayedRows = remember(rows, catalog.likesSupported, catalog.likedTracks) {
+        rows?.let { base ->
+            val mapped = base.map { row ->
+                row.copy(cards = selectUpToLimit(row.cards) + listOf(plusCard(row.kind)))
+            }
+            homeRowsWithLikes(mapped, catalog.likesSupported, catalog.likedTracks)
         }
     }
 
@@ -178,10 +184,14 @@ fun HomeScreen(
                                 val total = rows?.firstOrNull { it.kind == row.kind }?.cards?.size
                                     ?: row.cards.size
                                 Text(
-                                    text = when (total) {
-                                        0 -> "0"
-                                        1 -> "1 grupo"
-                                        else -> "$total grupos"
+                                    text = if (row.kind == HomeRowKind.LIKES) {
+                                        countLabel(total)
+                                    } else {
+                                        when (total) {
+                                            0 -> "0"
+                                            1 -> "1 grupo"
+                                            else -> "$total grupos"
+                                        }
                                     },
                                     color = AppTextSecondary,
                                     fontSize = 13.sp
@@ -306,7 +316,13 @@ fun HomeCard(
         focusRequester = requester,
         onFocused = { onFocused(card.key) },
         modifier = modifier
-            .width(if (card.kind == HomeRowKind.LISTS) 220.dp else 150.dp)
+            .width(
+                if (card.kind == HomeRowKind.LISTS || card.kind == HomeRowKind.LIKES) {
+                    220.dp
+                } else {
+                    150.dp
+                }
+            )
             .then(navigationModifier)
     ) { isFocused ->
         if (isPlus) {
@@ -350,6 +366,43 @@ fun HomeCard(
             }
         } else {
             when (card.kind) {
+                HomeRowKind.LIKES -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .background(AppSurface, RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TvIconView(
+                                icon = if (card.tracks.isEmpty()) TvIcon.HEART else TvIcon.HEART_FILLED,
+                                tint = LocalAccent.current,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = card.title,
+                                color = AppText,
+                                fontSize = 14.sp,
+                                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = countLabel(card.tracks.size),
+                                color = AppTextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
                 HomeRowKind.LISTS -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

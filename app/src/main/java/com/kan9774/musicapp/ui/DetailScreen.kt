@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.Track
+import com.kan9774.musicapp.catalog.CatalogState
 
 private fun countLabel(count: Int): String =
     if (count == 1) "1 tema" else "$count temas"
@@ -35,16 +36,24 @@ private fun countLabel(count: Int): String =
 @Composable
 fun DetailScreen(
     config: ConnectionConfig,
+    catalog: CatalogState,
     detail: CollectionDetail,
     focusRequest: FocusRequest?,
     onBack: () -> Unit,
-    onPlay: (tracks: List<Track>, selectedTrackId: String?, shuffleAll: Boolean) -> Unit
+    onPlay: (tracks: List<Track>, selectedTrackId: String?, shuffleAll: Boolean) -> Unit,
+    onToggleLike: (Track) -> Unit = {}
 ) {
     val requesters = remember { HashMap<String, FocusRequester>() }
     val backRequester = remember { FocusRequester() }
     val playRequester = remember { FocusRequester() }
     val shuffleRequester = remember { FocusRequester() }
     var selected by remember { mutableStateOf<String?>(null) }
+    val isLikes = detail.kind == HomeRowKind.LIKES
+    val tracks = if (isLikes) catalog.likedTracks else detail.tracks
+
+    LaunchedEffect(detail.key) {
+        if (isLikes) catalog.refreshLikes()
+    }
 
     LaunchedEffect(focusRequest) {
         val target = focusRequest?.target
@@ -90,7 +99,7 @@ fun DetailScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = countLabel(detail.tracks.size),
+                            text = countLabel(tracks.size),
                             color = AppTextSecondary,
                             fontSize = 13.sp
                         )
@@ -101,14 +110,14 @@ fun DetailScreen(
                     TvButton(
                         text = "Reproducir",
                         onClick = {
-                            val selectedId = selected ?: detail.tracks.firstOrNull()?.id
-                            onPlay(detail.tracks, selectedId, false)
+                            val selectedId = selected ?: tracks.firstOrNull()?.id
+                            onPlay(tracks, selectedId, false)
                         },
                         focusRequester = playRequester
                     )
                     TvButton(
                         text = "Aleatorio",
-                        onClick = { onPlay(detail.tracks, null, true) },
+                        onClick = { onPlay(tracks, null, true) },
                         focusRequester = shuffleRequester
                     )
                 }
@@ -116,9 +125,16 @@ fun DetailScreen(
         }
         // Al menos 24 dp entre el encabezado y la lista de temas.
         Spacer(modifier = Modifier.height(24.dp))
-        if (detail.tracks.isEmpty()) {
+        if (isLikes && catalog.likesError != null && tracks.isEmpty()) {
+            ErrorBanner(message = catalog.likesError.orEmpty())
+        }
+        if (tracks.isEmpty()) {
             Text(
-                text = "Este grupo no tiene temas.",
+                text = if (isLikes) {
+                    if (catalog.likesLoading) "Cargando tus me gusta..." else "Todavía no te gusta ningún tema."
+                } else {
+                    "Este grupo no tiene temas."
+                },
                 color = AppTextSecondary,
                 fontSize = 15.sp
             )
@@ -130,16 +146,22 @@ fun DetailScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {
-                items(detail.tracks) { track ->
+                items(tracks, key = { it.id }) { track ->
                     val requester = requesters.getOrPut(track.id) { FocusRequester() }
                     TrackRow(
                         config = config,
                         track = track,
                         focusRequester = requester,
                         onFocused = { selected = track.id },
+                        liked = track.id in catalog.likedIds,
+                        onToggleLike = if (catalog.likesSupported) {
+                            { onToggleLike(track) }
+                        } else {
+                            null
+                        },
                         onClick = {
                             selected = track.id
-                            onPlay(detail.tracks, track.id, false)
+                            onPlay(tracks, track.id, false)
                         }
                     )
                 }

@@ -64,6 +64,15 @@ object ApiUrls {
     fun listsUrl(host: String, port: Int): String =
         "${baseUrl(host, port)}$API_PREFIX/lists"
 
+    fun likesUrl(host: String, port: Int, limit: Int, offset: Int): String {
+        require(limit > 0) { "limit debe ser positivo" }
+        require(offset >= 0) { "offset no puede ser negativo" }
+        return "${baseUrl(host, port)}$API_PREFIX/likes?limit=$limit&offset=$offset"
+    }
+
+    fun likeUrl(host: String, port: Int, trackId: String): String =
+        "${baseUrl(host, port)}$API_PREFIX/likes/${encodePathSegment(trackId)}"
+
     fun listItemsUrl(host: String, port: Int, listId: Int, limit: Int, offset: Int): String {
         require(limit > 0) { "limit debe ser positivo" }
         require(offset >= 0) { "offset no puede ser negativo" }

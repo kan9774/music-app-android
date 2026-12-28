@@ -3,6 +3,7 @@ package com.kan9774.musicapp.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,47 +29,71 @@ fun TrackRow(
     focusRequester: FocusRequester,
     onFocused: () -> Unit,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    liked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null
 ) {
-    TvFocusCard(
-        onClick = onClick,
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp),
-        shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(horizontal = 7.dp),
-        focusRequester = focusRequester,
-        onFocused = onFocused
-    ) { focused ->
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            TrackCover(
-                track = track,
-                config = config,
-                sizeDp = 42.dp,
-                pixelSize = ApiUrls.LIST_COVER_SIZE,
-                cornerRadius = 8.dp
-            )
-            androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.displayTitle,
-                    color = AppText,
-                    fontSize = 15.sp,
-                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TvFocusCard(
+            onClick = onClick,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 7.dp),
+            focusRequester = focusRequester,
+            onFocused = onFocused
+        ) { focused ->
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TrackCover(
+                    track = track,
+                    config = config,
+                    sizeDp = 42.dp,
+                    pixelSize = ApiUrls.LIST_COVER_SIZE,
+                    cornerRadius = 8.dp
                 )
-                Text(
-                    text = track.displayArtist,
-                    color = AppTextSecondary,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.displayTitle,
+                        color = AppText,
+                        fontSize = 15.sp,
+                        fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = track.displayArtist,
+                        color = AppTextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
+        }
+        if (onToggleLike != null) {
+            val accent = LocalAccent.current
+            TvIconButton(
+                icon = if (liked) TvIcon.HEART_FILLED else TvIcon.HEART,
+                contentDescription = if (liked) {
+                    "Quitar me gusta de ${track.displayTitle}"
+                } else {
+                    "Me gusta de ${track.displayTitle}"
+                },
+                onClick = onToggleLike,
+                size = 44.dp,
+                iconTint = if (liked) accent else AppTextSecondary
+            )
         }
     }
 }

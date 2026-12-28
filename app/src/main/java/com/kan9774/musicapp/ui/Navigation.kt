@@ -9,6 +9,7 @@ enum class MainSection(val label: String, val icon: TvIcon) {
 }
 
 enum class HomeRowKind(val title: String) {
+    LIKES("Tus me gusta"),
     LISTS("Listas"),
     ALBUMS("Álbumes"),
     GENRES("Géneros"),

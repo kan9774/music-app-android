@@ -109,6 +109,31 @@ object HomeRowsMemory {
     }
 }
 
+/**
+ * Agrega la fila "Tus me gusta" al principio de Inicio solo si el servidor
+ * anuncia la capacidad `likes`. La fila tiene una sola tarjeta (sin "+").
+ */
+fun homeRowsWithLikes(
+    rows: List<HomeRowModel>,
+    likesSupported: Boolean,
+    likedTracks: List<Track>
+): List<HomeRowModel> {
+    if (!likesSupported) return rows
+    val likesRow = HomeRowModel(
+        kind = HomeRowKind.LIKES,
+        title = "Tus me gusta",
+        cards = listOf(
+            HomeCardModel(
+                key = "likes",
+                title = "Tus me gusta",
+                tracks = likedTracks,
+                kind = HomeRowKind.LIKES
+            )
+        )
+    )
+    return listOf(likesRow) + rows
+}
+
 /** Devuelve como máximo [limit] tarjetas de la fila. */
 fun selectUpToLimit(cards: List<HomeCardModel>, limit: Int = HOME_ROW_ITEM_LIMIT): List<HomeCardModel> {
     if (limit <= 0) return emptyList()

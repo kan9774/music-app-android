@@ -146,6 +146,8 @@ fun MobileTrackRow(
     track: Track,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    liked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     onAddToQueue: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null
 ) {
@@ -190,6 +192,9 @@ fun MobileTrackRow(
                 fontSize = 12.sp
             )
         }
+        if (onToggleLike != null) {
+            MobileLikeButton(track = track, liked = liked, onClick = onToggleLike)
+        }
         if (onAddToQueue != null || onAddToPlaylist != null) {
             MobileTrackOverflowMenu(
                 trackTitle = track.displayTitle,
@@ -207,6 +212,8 @@ fun MobileNumberedTrackRow(
     track: Track,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    liked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     onAddToQueue: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null
 ) {
@@ -250,6 +257,9 @@ fun MobileNumberedTrackRow(
                 fontSize = 12.sp
             )
         }
+        if (onToggleLike != null) {
+            MobileLikeButton(track = track, liked = liked, onClick = onToggleLike)
+        }
         if (onAddToQueue != null || onAddToPlaylist != null) {
             MobileTrackOverflowMenu(
                 trackTitle = track.displayTitle,
@@ -258,6 +268,30 @@ fun MobileNumberedTrackRow(
             )
         }
     }
+}
+
+/** Corazón de "Me gusta" para filas y reproductor en celular. */
+@Composable
+fun MobileLikeButton(
+    track: Track,
+    liked: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp
+) {
+    val accent = LocalAccent.current
+    MobileIconButton(
+        icon = if (liked) TvIcon.HEART_FILLED else TvIcon.HEART,
+        contentDescription = if (liked) {
+            "Quitar me gusta de ${track.displayTitle}"
+        } else {
+            "Me gusta de ${track.displayTitle}"
+        },
+        onClick = onClick,
+        modifier = modifier,
+        size = size,
+        tint = if (liked) accent else MobileTextSecondary
+    )
 }
 
 @Composable

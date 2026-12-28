@@ -3,6 +3,7 @@ package com.kan9774.musicapp
 import android.Manifest
 import android.app.UiModeManager
 import android.content.Intent
+import android.widget.Toast
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -225,6 +226,15 @@ fun MusicAppRoot(playback: PlaybackSession) {
         focusRequest = FocusRequest(target, focusNonce)
     }
 
+    fun toggleLike(track: com.kan9774.musicapp.api.Track) {
+        val cat = catalog ?: return
+        scope.launch {
+            cat.toggleLike(track)?.let { message ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     fun currentContentFocus(): FocusTarget = when {
         detail != null -> FocusTarget.Detail(lastHomeKey)
         homeGrid != null -> FocusTarget.Grid(lastGridKey)
@@ -243,10 +253,11 @@ fun MusicAppRoot(playback: PlaybackSession) {
         if (current != null && !editingConnection) {
             requestFocus(FocusTarget.Menu(section))
             // Carga una sola vez al abrir la app (o al conectar); volver a
-            // Inicio no recarga.
+            // Inicio no recarga. Los me gusta se refrescan siempre al abrir.
             val cat = catalog
-            if (cat != null && !cat.loaded) {
-                cat.refresh()
+            if (cat != null) {
+                if (!cat.loaded) launch { cat.refresh() }
+                launch { cat.refreshLikes() }
             }
         }
     }
@@ -282,6 +293,7 @@ fun MusicAppRoot(playback: PlaybackSession) {
             }
 
             showPlayer -> {
+                val state = catalog
                 PlayerScreen(
                     config = current,
                     playback = playback,
@@ -289,7 +301,12 @@ fun MusicAppRoot(playback: PlaybackSession) {
                     onBack = {
                         showPlayer = false
                         requestFocus(playerReturnTarget)
-                    }
+                    },
+                    likesSupported = state?.likesSupported == true,
+                    liked = playback.state.currentTrackId?.let { id ->
+                        state?.likedIds?.contains(id) == true
+                    } == true,
+                    onToggleLike = ::toggleLike
                 )
             }
 
@@ -417,7 +434,8 @@ fun MusicAppRoot(playback: PlaybackSession) {
                         onHomeFocus = { key -> homeFocusKey = key },
                         onFocusMenu = { requestFocus(FocusTarget.Menu(section)) },
                         onFocusNowPlaying = { requestFocus(FocusTarget.NowPlaying) },
-                        onNowPlayingUp = { requestFocus(currentContentFocus()) }
+                        onNowPlayingUp = { requestFocus(currentContentFocus()) },
+                        onToggleLike = ::toggleLike
                     )
                 }
             }

@@ -34,7 +34,9 @@ enum class TvIcon {
     PLUS,
     UP,
     DOWN,
-    TRASH
+    TRASH,
+    HEART,
+    HEART_FILLED
 }
 
 /** Íconos vectoriales mínimos dibujados con Canvas, sin dependencias extra. */
@@ -269,6 +271,22 @@ private fun DrawScope.drawIcon(icon: TvIcon, tint: Color) {
             drawLine(tint, pt(0.32f, 0.84f), pt(0.68f, 0.84f), stroke, StrokeCap.Round)
             drawLine(tint, pt(0.44f, 0.42f), pt(0.44f, 0.72f), stroke, StrokeCap.Round)
             drawLine(tint, pt(0.56f, 0.42f), pt(0.56f, 0.72f), stroke, StrokeCap.Round)
+        }
+
+        TvIcon.HEART, TvIcon.HEART_FILLED -> {
+            val heart = Path().apply {
+                moveTo(0.5f * w, 0.84f * h)
+                cubicTo(0.16f * w, 0.62f * h, 0.12f * w, 0.40f * h, 0.22f * w, 0.28f * h)
+                cubicTo(0.30f * w, 0.18f * h, 0.44f * w, 0.20f * h, 0.5f * w, 0.33f * h)
+                cubicTo(0.56f * w, 0.20f * h, 0.70f * w, 0.18f * h, 0.78f * w, 0.28f * h)
+                cubicTo(0.88f * w, 0.40f * h, 0.84f * w, 0.62f * h, 0.5f * w, 0.84f * h)
+                close()
+            }
+            if (icon == TvIcon.HEART_FILLED) {
+                drawPath(heart, tint)
+            } else {
+                drawPath(heart, tint, style = line)
+            }
         }
     }
 }

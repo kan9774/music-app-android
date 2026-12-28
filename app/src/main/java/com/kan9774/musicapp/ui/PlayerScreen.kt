@@ -69,7 +69,10 @@ fun PlayerScreen(
     config: ConnectionConfig,
     playback: PlaybackSession,
     focusRequest: FocusRequest?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    likesSupported: Boolean = false,
+    liked: Boolean = false,
+    onToggleLike: (com.kan9774.musicapp.api.Track) -> Unit = {}
 ) {
     val state = playback.state
     val context = LocalContext.current
@@ -298,6 +301,16 @@ fun PlayerScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (likesSupported) {
+                        TvIconButton(
+                            icon = if (liked) TvIcon.HEART_FILLED else TvIcon.HEART,
+                            contentDescription = if (liked) "Quitar me gusta" else "Me gusta",
+                            onClick = { state.currentTrack?.let(onToggleLike) },
+                            size = 44.dp,
+                            iconTint = if (liked) LocalAccent.current else AppTextSecondary,
+                            focusRequester = requesterFor("like")
+                        )
+                    }
                     TvIconButton(
                         icon = TvIcon.SHUFFLE,
                         contentDescription = "Aleatorio",

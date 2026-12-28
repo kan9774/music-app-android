@@ -8,6 +8,9 @@ import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.ListWriteClient
 import com.kan9774.musicapp.api.ListWriteErrorKind
 import com.kan9774.musicapp.api.ListWriteException
+import com.kan9774.musicapp.api.LikesException
+import com.kan9774.musicapp.api.LikesWriter
+import com.kan9774.musicapp.api.LikesWriteClient
 import com.kan9774.musicapp.api.LocalApiClient
 import com.kan9774.musicapp.api.Track
 import com.kan9774.musicapp.api.UserList
@@ -23,7 +26,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Tiempo máximo que Inicio espera por la carga inicial antes de ofrecer "Reintentar". */
 const val CATALOG_LOAD_TIMEOUT_MILLIS = 15_000L
 
-internal data class CatalogSnapshot(val tracks: List<Track>, val lists: List<CatalogList>)
+internal data class CatalogSnapshot(
+    val tracks: List<Track>,
+    val lists: List<CatalogList>,
+    val likesCapability: Boolean? = null,
+    val likedTracks: List<Track> = emptyList()
+)
 
 /**
  * Conserva el último catálogo cargado mientras el proceso siga vivo (la música puede
@@ -59,7 +67,8 @@ internal object CatalogMemoryCache {
 class CatalogState(
     private val config: ConnectionConfig,
     private val client: LocalApiClient = LocalApiClient(config),
-    private val timeoutMillis: Long = CATALOG_LOAD_TIMEOUT_MILLIS
+    private val timeoutMillis: Long = CATALOG_LOAD_TIMEOUT_MILLIS,
+    private val likesWriter: LikesWriter = LikesWriteClient(config)
 ) {
     var tracks by mutableStateOf<List<Track>>(emptyList())
         private set
@@ -72,7 +81,26 @@ class CatalogState(
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** null = todavía no se consultó /info; false = el servidor no anuncia likes. */
+    var likesCapability by mutableStateOf<Boolean?>(null)
+        private set
+    val likesSupported: Boolean
+        get() = likesCapability == true
+    var likedIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** Temas con me gusta, del más reciente al más antiguo (orden del servidor). */
+    var likedTracks by mutableStateOf<List<Track>>(emptyList())
+        private set
+    var likesLoading by mutableStateOf(false)
+        private set
+    var likesLoaded by mutableStateOf(false)
+        private set
+    var likesError by mutableStateOf<String?>(null)
+        private set
+
     private var inFlight = false
+    private var likesInFlight = false
+    private val pendingLikes = HashSet<String>()
     private var requestGeneration = 0
     private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeClient = ListWriteClient(config)
@@ -82,6 +110,10 @@ class CatalogState(
         if (cached != null) {
             tracks = cached.tracks
             lists = cached.lists
+            likesCapability = cached.likesCapability
+            likedTracks = cached.likedTracks
+            likedIds = cached.likedTracks.mapTo(HashSet()) { it.id }
+            likesLoaded = cached.likedTracks.isNotEmpty()
             loaded = true
             loading = false
         }
@@ -119,8 +151,16 @@ class CatalogState(
                 onSuccess = { snapshot ->
                     tracks = snapshot.tracks
                     lists = snapshot.lists
+                    if (snapshot.likesCapability != null) {
+                        likesCapability = snapshot.likesCapability
+                        if (snapshot.likesCapability != true) {
+                            likedIds = emptySet()
+                            likedTracks = emptyList()
+                        }
+                    }
                     loaded = true
                     error = null
+                    persistSnapshot()
                 },
                 onFailure = { e ->
                     error = when (e) {
@@ -154,7 +194,114 @@ class CatalogState(
                 canEdit = userList.canEdit
             )
         }
-        return CatalogSnapshot(allTracks, resolvedLists)
+        val info = runCatching { client.fetchInfo() }.getOrNull()
+        return CatalogSnapshot(
+            tracks = allTracks,
+            lists = resolvedLists,
+            likesCapability = info?.likesCapability,
+            likedTracks = likedTracks
+        )
+    }
+
+    /** Recarga la lista completa de "Tus me gusta" y la capacidad anunciada por /info. */
+    suspend fun refreshLikes() {
+        if (likesInFlight) return
+        likesInFlight = true
+        likesLoading = true
+        likesError = null
+        try {
+            if (likesCapability == null) {
+                val info = withContext(Dispatchers.IO) { client.fetchInfo() }
+                likesCapability = info.likesCapability
+            }
+            if (likesCapability != true) {
+                likesLoaded = true
+                return
+            }
+            val result = withContext(Dispatchers.IO) { fetchAllLikes() }
+            likedTracks = result
+            likedIds = result.mapTo(HashSet()) { it.id }
+            likesLoaded = true
+            likesError = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiFailure) {
+            likesError = e.message ?: DEFAULT_LIKES_ERROR
+        } catch (_: Throwable) {
+            likesError = DEFAULT_LIKES_ERROR
+        } finally {
+            likesInFlight = false
+            likesLoading = false
+            persistSnapshot()
+        }
+    }
+
+    private fun fetchAllLikes(): List<Track> {
+        val result = ArrayList<Track>()
+        val seen = HashSet<String>()
+        var offset = 0
+        while (true) {
+            val page = client.fetchLikes(limit = LIKES_PAGE_SIZE, offset = offset)
+            for (item in page.items) {
+                if (seen.add(item.track.id)) result.add(item.track)
+            }
+            if (!page.hasMore || page.items.isEmpty()) break
+            val next = page.nextOffset ?: (page.offset + page.items.size)
+            if (next <= offset) break
+            offset = next
+        }
+        return result
+    }
+
+    /**
+     * Cambia el estado de "Me gusta" al instante y hace PUT/DELETE en segundo plano.
+     * Si la PC falla, revierte el cambio y devuelve el mensaje para mostrar; si todo
+     * sale bien devuelve null.
+     */
+    suspend fun toggleLike(track: Track): String? {
+        if (likesCapability != true) return null
+        if (!pendingLikes.add(track.id)) return null
+        val wasLiked = track.id in likedIds
+        val previousIndex = likedTracks.indexOfFirst { it.id == track.id }
+        if (wasLiked) {
+            likedIds = likedIds - track.id
+            likedTracks = likedTracks.filterNot { it.id == track.id }
+        } else {
+            likedIds = likedIds + track.id
+            likedTracks = (listOf(track) + likedTracks.filterNot { it.id == track.id }).distinctBy { it.id }
+        }
+        persistSnapshot()
+        return try {
+            withContext(Dispatchers.IO) {
+                if (wasLiked) likesWriter.unlike(track.id) else likesWriter.like(track.id)
+            }
+            null
+        } catch (e: LikesException) {
+            rollbackLike(track, wasLiked, previousIndex)
+            e.message ?: DEFAULT_LIKE_ERROR
+        } catch (e: CancellationException) {
+            rollbackLike(track, wasLiked, previousIndex)
+            throw e
+        } catch (_: Throwable) {
+            rollbackLike(track, wasLiked, previousIndex)
+            DEFAULT_LIKE_ERROR
+        } finally {
+            pendingLikes.remove(track.id)
+            persistSnapshot()
+        }
+    }
+
+    private fun rollbackLike(track: Track, wasLiked: Boolean, previousIndex: Int) {
+        if (wasLiked) {
+            likedIds = likedIds + track.id
+            val current = likedTracks.filterNot { it.id == track.id }.toMutableList()
+            val index = if (previousIndex >= 0) previousIndex.coerceAtMost(current.size) else 0
+            current.add(index, track)
+            likedTracks = current
+        } else {
+            likedIds = likedIds - track.id
+            likedTracks = likedTracks.filterNot { it.id == track.id }
+        }
     }
 
     private fun fetchAllTracks(): List<Track> {
@@ -326,12 +473,18 @@ class CatalogState(
     }
 
     private fun persistSnapshot() {
-        CatalogMemoryCache.put(config, CatalogSnapshot(tracks, lists))
+        CatalogMemoryCache.put(
+            config,
+            CatalogSnapshot(tracks, lists, likesCapability, likedTracks)
+        )
     }
 
     private companion object {
         const val TRACKS_PAGE_SIZE = 200
         const val LIST_ITEMS_PAGE_SIZE = 500
+        const val LIKES_PAGE_SIZE = 200
         const val DEFAULT_ERROR = "No se pudo cargar la biblioteca. Verificá la conexión con la PC."
+        const val DEFAULT_LIKES_ERROR = "No se pudieron cargar tus me gusta. Verificá la conexión con la PC."
+        const val DEFAULT_LIKE_ERROR = "No se pudo actualizar me gusta. Intentá de nuevo."
     }
 }

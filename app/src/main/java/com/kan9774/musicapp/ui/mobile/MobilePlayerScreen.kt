@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -56,6 +57,9 @@ fun MobilePlayerScreen(
     config: ConnectionConfig,
     playback: PlaybackSession,
     onClose: () -> Unit,
+    likesSupported: Boolean = false,
+    liked: Boolean = false,
+    onToggleLike: (Track) -> Unit = {},
     onAddToQueue: (Track) -> Unit = {},
     onAddToPlaylist: (Track) -> Unit = {}
 ) {
@@ -193,26 +197,39 @@ fun MobilePlayerScreen(
                     pixelSize = ApiUrls.PLAYER_COVER_SIZE
                 )
                 Spacer(modifier = Modifier.height(24.dp))
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.Start
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = state.title,
-                        color = MobileText,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = state.artist,
-                        color = MobileTextSecondary,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = state.title,
+                            color = MobileText,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = state.artist,
+                            color = MobileTextSecondary,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (likesSupported) {
+                        state.currentTrack?.let { track ->
+                            Spacer(modifier = Modifier.width(8.dp))
+                            MobileLikeButton(
+                                track = track,
+                                liked = liked,
+                                onClick = { onToggleLike(track) },
+                                size = 48.dp
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Slider(

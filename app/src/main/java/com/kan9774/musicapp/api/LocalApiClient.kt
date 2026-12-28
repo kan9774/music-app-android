@@ -39,6 +39,33 @@ class LocalApiClient(private val config: ConnectionConfig) {
         return info
     }
 
+    fun fetchInfo(): ServerInfo {
+        val result = get(ApiUrls.infoUrl(config.host, config.port), authenticated = true)
+        if (result.code != 200) {
+            throw ApiFailure.fromHttpStatus(result.code, result.body)
+        }
+        return try {
+            ApiParser.parseInfo(result.body)
+        } catch (e: ApiParseException) {
+            throw ApiFailure.fromParseError(200, e)
+        }
+    }
+
+    fun fetchLikes(limit: Int, offset: Int): LikesPage {
+        val result = get(
+            ApiUrls.likesUrl(config.host, config.port, limit, offset),
+            authenticated = true
+        )
+        if (result.code != 200) {
+            throw ApiFailure.fromHttpStatus(result.code, result.body)
+        }
+        return try {
+            ApiParser.parseLikesPage(result.body)
+        } catch (e: ApiParseException) {
+            throw ApiFailure.fromParseError(200, e)
+        }
+    }
+
     fun fetchTracks(limit: Int, offset: Int): TracksPage {
         val result = get(
             ApiUrls.tracksUrl(config.host, config.port, limit, offset),

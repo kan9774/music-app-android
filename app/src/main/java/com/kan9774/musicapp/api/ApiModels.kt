@@ -21,7 +21,8 @@ data class ServerInfo(
     val appVersion: String?,
     val apiVersion: String,
     val libraryCapability: Boolean?,
-    val pageMax: Int?
+    val pageMax: Int?,
+    val likesCapability: Boolean? = null
 )
 
 data class Track(
@@ -114,6 +115,27 @@ data class TracksPage(
     val hasMore: Boolean
 )
 
+data class LikedTrack(
+    val likedAt: String?,
+    val track: Track
+)
+
+data class LikesPage(
+    val items: List<LikedTrack>,
+    val limit: Int,
+    val offset: Int,
+    val total: Int,
+    val nextOffset: Int?,
+    val hasMore: Boolean,
+    val libraryRevision: Int?
+)
+
+data class LikeResult(
+    val id: String,
+    val liked: Boolean,
+    val likedAt: String?
+)
+
 data class ApiErrorBody(
     val code: String?,
     val message: String?
@@ -181,7 +203,54 @@ object ApiParser {
             appVersion = optString(json, "app_version"),
             apiVersion = version,
             libraryCapability = capabilities?.let { optBoolean(it, "library") },
-            pageMax = limits?.let { optInt(it, "page_max") }
+            pageMax = limits?.let { optInt(it, "page_max") },
+            likesCapability = capabilities?.let { optBoolean(it, "likes") }
+        )
+    }
+
+    fun parseLikesPage(body: String): LikesPage {
+        val json = parseObject(body)
+        val itemsArray = json.optJSONArray("items")
+            ?: throw ApiParseException("Falta el arreglo 'items'.")
+        val items = ArrayList<LikedTrack>(itemsArray.length())
+        for (i in 0 until itemsArray.length()) {
+            val item = itemsArray.optJSONObject(i)
+                ?: throw ApiParseException("El elemento $i no es un objeto.")
+            val track = item.optJSONObject("track")
+                ?: throw ApiParseException("El elemento $i no tiene 'track'.")
+            items.add(
+                LikedTrack(
+                    likedAt = optString(item, "liked_at"),
+                    track = parseTrack(track)
+                )
+            )
+        }
+        val page = json.optJSONObject("page")
+            ?: throw ApiParseException("Falta el objeto 'page'.")
+        val limit = optInt(page, "limit") ?: throw ApiParseException("Falta 'page.limit'.")
+        val offset = optInt(page, "offset") ?: throw ApiParseException("Falta 'page.offset'.")
+        val total = optInt(page, "total") ?: throw ApiParseException("Falta 'page.total'.")
+        val hasMore = optBoolean(page, "has_more")
+            ?: throw ApiParseException("Falta 'page.has_more'.")
+        return LikesPage(
+            items = items,
+            limit = limit,
+            offset = offset,
+            total = total,
+            nextOffset = optInt(page, "next_offset"),
+            hasMore = hasMore,
+            libraryRevision = optInt(json, "library_revision")
+        )
+    }
+
+    fun parseLikeResult(body: String): LikeResult {
+        val json = parseObject(body)
+        val id = optString(json, "id") ?: throw ApiParseException("Falta el campo 'id'.")
+        val liked = optBoolean(json, "liked") ?: throw ApiParseException("Falta el campo 'liked'.")
+        return LikeResult(
+            id = id,
+            liked = liked,
+            likedAt = optString(json, "liked_at")
         )
     }
 
