@@ -175,7 +175,7 @@ fun MusicAppRoot(playback: PlaybackSession) {
             // Carga una sola vez al abrir la app (o al conectar); volver a
             // Inicio no recarga.
             val cat = catalog
-            if (cat != null && !cat.loaded && !cat.loading) {
+            if (cat != null && !cat.loaded) {
                 cat.refresh()
             }
         }

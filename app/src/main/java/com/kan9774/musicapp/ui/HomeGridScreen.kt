@@ -38,6 +38,7 @@ fun HomeGridScreen(
     val requesters = remember { HashMap<String, FocusRequester>() }
     val backRequester = remember { FocusRequester() }
     val gridState = remember { LazyGridState() }
+    val items = remember(row) { row.cards.filter { it.key != plusCardKey(it.kind) } }
 
     BackHandler { onBack() }
 
@@ -69,7 +70,7 @@ fun HomeGridScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(10.dp)
         ) {
-            itemsIndexed(row.cards, key = { _, card -> card.key }) { _, card ->
+            itemsIndexed(items, key = { _, card -> card.key }) { _, card ->
                 HomeCard(
                     config = config,
                     card = card,

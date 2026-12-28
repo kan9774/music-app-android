@@ -32,6 +32,35 @@ data class HomeRowModel(
 
 fun plusCardKey(kind: HomeRowKind): String = "plus:${kind.name}"
 
+/**
+ * Cache de las filas ya armadas para el catálogo actual. Se conserva mientras la
+ * Activity se recrea o se navega a otra pantalla, así Inicio no vuelve a agrupar
+ * toda la biblioteca (ni a mostrar el cargando) al volver.
+ */
+object HomeRowsMemory {
+    private var tracksRef: List<Track>? = null
+    private var listsRef: List<CatalogList>? = null
+    private var rows: List<HomeRowModel>? = null
+
+    @Synchronized
+    fun get(tracks: List<Track>, lists: List<CatalogList>): List<HomeRowModel>? =
+        if (tracksRef === tracks && listsRef === lists) rows else null
+
+    @Synchronized
+    fun put(tracks: List<Track>, lists: List<CatalogList>, built: List<HomeRowModel>) {
+        tracksRef = tracks
+        listsRef = lists
+        rows = built
+    }
+
+    @Synchronized
+    fun clear() {
+        tracksRef = null
+        listsRef = null
+        rows = null
+    }
+}
+
 /** Devuelve como máximo [limit] tarjetas de la fila. */
 fun selectUpToLimit(cards: List<HomeCardModel>, limit: Int = HOME_ROW_ITEM_LIMIT): List<HomeCardModel> {
     if (limit <= 0) return emptyList()
