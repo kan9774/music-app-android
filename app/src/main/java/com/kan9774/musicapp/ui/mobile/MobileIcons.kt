@@ -10,15 +10,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -32,7 +32,57 @@ enum class MobileIcon {
     EDIT,
     SHARE,
     DELETE,
-    QUEUE_PLAY
+    QUEUE_PLAY,
+    HOME,
+    FIND,
+    LIB,
+    NEW
+}
+
+private const val ROUND_RECT_18 = "M7 3H17A4 4 0 0 1 21 7V17A4 4 0 0 1 17 21H7A4 4 0 0 1 3 17V7A4 4 0 0 1 7 3Z"
+
+// Datos SVG exactos (viewBox 0 0 24 24); los rect son paths con su radio.
+private val MOBILE_ICON_PATH_DATA: Map<MobileIcon, List<String>> = mapOf(
+    MobileIcon.ADD_TRACK to listOf(
+        "M8 3h10a3 3 0 0 1 3 3v10",
+        "M6.5 6H14.5A3.5 3.5 0 0 1 18 9.5V17.5A3.5 3.5 0 0 1 14.5 21H6.5A3.5 3.5 0 0 1 3 17.5V9.5A3.5 3.5 0 0 1 6.5 6Z",
+        "M10.5 10v7M7 13.5h7"
+    ),
+    MobileIcon.EDIT to listOf(
+        ROUND_RECT_18,
+        "M7.5 16.5l.6-3 6.4-6.4a1.7 1.7 0 0 1 2.4 2.4l-6.4 6.4z"
+    ),
+    MobileIcon.DELETE to listOf(
+        ROUND_RECT_18,
+        "M7.5 8.5h9M10 8.5V7h4v1.5M8.7 8.5l.6 8.5h5.4l.6-8.5M11 11v3.5M13 11v3.5"
+    ),
+    MobileIcon.SHARE to listOf(
+        "M8 8H6.5a3.5 3.5 0 0 0-3.5 3.5v6A3.5 3.5 0 0 0 6.5 21h11a3.5 3.5 0 0 0 3.5-3.5v-6A3.5 3.5 0 0 0 17.5 8H16",
+        "M12 15V3M8.5 6.5L12 3l3.5 3.5"
+    ),
+    MobileIcon.QUEUE_PLAY to listOf(
+        "M3 4l5 2.5L3 9zM11 6.5h10M3 12.5h18M3 16.5h18M3 20.5h18"
+    ),
+    MobileIcon.HOME to listOf(
+        "M4 11l8-7 8 7v9h-5v-6H9v6H4z"
+    ),
+    MobileIcon.FIND to listOf(
+        "M17.5 11A6.5 6.5 0 1 1 4.5 11A6.5 6.5 0 1 1 17.5 11Z",
+        "M16 16l4.5 4.5"
+    ),
+    MobileIcon.LIB to listOf(
+        "M5 4v16M10 4v16M14 4.5l5.5 15.5"
+    ),
+    MobileIcon.NEW to listOf(
+        ROUND_RECT_18,
+        "M12 8v8M8 12h8"
+    )
+)
+
+private val mobileIconPaths: Map<MobileIcon, List<Path>> by lazy {
+    MOBILE_ICON_PATH_DATA.mapValues { (_, data) ->
+        data.map { PathParser().parsePathString(it).toPath() }
+    }
 }
 
 /** Dibuja un icono propio sobre una grilla de 24 x 24 con trazo de 1.25dp y puntas redondeadas. */
@@ -49,125 +99,16 @@ fun MobileIconView(
 
 private fun DrawScope.drawMobileIcon(icon: MobileIcon, tint: Color) {
     val u = minOf(size.width, size.height) / MOBILE_ICON_GRID
-    val stroke = Stroke(
-        width = MOBILE_ICON_STROKE.dp.toPx(),
-        cap = StrokeCap.Round,
-        join = StrokeJoin.Round
-    )
-    fun p(x: Float, y: Float) = Offset(x * u, y * u)
-    fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
-        drawLine(tint, p(x1, y1), p(x2, y2), stroke.width, StrokeCap.Round)
-    }
-    fun path(block: Path.() -> Unit): Path = Path().apply(block)
-    fun drawPath(path: Path) = drawPath(path, tint, style = stroke)
-    fun roundedSquare(left: Float, top: Float, right: Float, bottom: Float, radius: Float) {
-        drawRoundRect(
-            color = tint,
-            topLeft = p(left, top),
-            size = Size((right - left) * u, (bottom - top) * u),
-            cornerRadius = CornerRadius(radius * u, radius * u),
-            style = stroke
+    val strokePx = MOBILE_ICON_STROKE.dp.toPx()
+    val paths = mobileIconPaths[icon].orEmpty()
+    withTransform({ scale(u, u, pivot = Offset.Zero) }) {
+        val stroke = Stroke(
+            width = strokePx / u,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
         )
-    }
-
-    when (icon) {
-        MobileIcon.ADD_TRACK -> {
-            // Dos cuadrados iguales: contorno detrás y cuadrado con "+" delante.
-            roundedSquare(7f, 3f, 21f, 17f, 3f)
-            roundedSquare(3f, 7f, 17f, 21f, 3f)
-            line(10f, 11f, 10f, 17f)
-            line(7f, 14f, 13f, 14f)
-        }
-
-        MobileIcon.EDIT -> {
-            roundedSquare(5f, 5f, 19f, 19f, 3.5f)
-            // Lápiz inclinado con la punta abajo a la izquierda.
-            val pencil = path {
-                moveTo(8.0f * u, 16.2f * u)
-                lineTo(9.2f * u, 13.8f * u)
-                lineTo(15.2f * u, 7.8f * u)
-                lineTo(16.8f * u, 9.4f * u)
-                lineTo(10.8f * u, 15.4f * u)
-                close()
-            }
-            drawPath(pencil)
-            line(14.4f, 8.6f, 16.0f, 10.2f)
-        }
-
-        MobileIcon.SHARE -> {
-            // Cuadrado abierto por arriba y flecha hacia arriba.
-            drawPath(
-                path {
-                    moveTo(8f * u, 6f * u)
-                    lineTo(6.5f * u, 6f * u)
-                    quadraticTo(5f * u, 6f * u, 5f * u, 7.5f * u)
-                    lineTo(5f * u, 17.5f * u)
-                    quadraticTo(5f * u, 19f * u, 6.5f * u, 19f * u)
-                    lineTo(17.5f * u, 19f * u)
-                    quadraticTo(19f * u, 19f * u, 19f * u, 17.5f * u)
-                    lineTo(19f * u, 7.5f * u)
-                    quadraticTo(19f * u, 6f * u, 17.5f * u, 6f * u)
-                    lineTo(16f * u, 6f * u)
-                },
-                tint,
-                style = stroke
-            )
-            line(12f, 15.5f, 12f, 3.5f)
-            drawPath(
-                path {
-                    moveTo(8.5f * u, 7f * u)
-                    lineTo(12f * u, 3.5f * u)
-                    lineTo(15.5f * u, 7f * u)
-                },
-                tint,
-                style = stroke
-            )
-        }
-
-        MobileIcon.DELETE -> {
-            roundedSquare(5f, 5f, 19f, 19f, 3.5f)
-            // Tacho de basura dentro del cuadrado.
-            line(8f, 8.5f, 16f, 8.5f)
-            drawPath(
-                path {
-                    moveTo(10.5f * u, 8.5f * u)
-                    lineTo(10.5f * u, 7f * u)
-                    lineTo(13.5f * u, 7f * u)
-                    lineTo(13.5f * u, 8.5f * u)
-                },
-                tint,
-                style = stroke
-            )
-            drawPath(
-                path {
-                    moveTo(9.4f * u, 8.5f * u)
-                    lineTo(10.2f * u, 17f * u)
-                    lineTo(13.8f * u, 17f * u)
-                    lineTo(14.6f * u, 8.5f * u)
-                },
-                tint,
-                style = stroke
-            )
-            line(11.4f, 11f, 11.4f, 14.8f)
-            line(12.6f, 11f, 12.6f, 14.8f)
-        }
-
-        MobileIcon.QUEUE_PLAY -> {
-            // Play con una línea al lado y tres líneas completas debajo.
-            drawPath(
-                path {
-                    moveTo(3.5f * u, 3.5f * u)
-                    lineTo(9.5f * u, 7.5f * u)
-                    lineTo(3.5f * u, 11.5f * u)
-                    close()
-                },
-                tint,
-                style = stroke
-            )
-            line(12f, 7.5f, 20.5f, 7.5f)
-            line(3.5f, 14.2f, 20.5f, 14.2f)
-            line(3.5f, 17.4f, 20.5f, 17.4f)
-            line(3.5f, 20.6f, 20.5f, 20.6f)
+        paths.forEach { path ->
+            drawPath(path, tint, style = stroke)
         }
     }
 }

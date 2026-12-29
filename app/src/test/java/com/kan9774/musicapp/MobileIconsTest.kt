@@ -70,7 +70,11 @@ class MobileIconsTest {
                 MobileIcon.EDIT,
                 MobileIcon.SHARE,
                 MobileIcon.DELETE,
-                MobileIcon.QUEUE_PLAY
+                MobileIcon.QUEUE_PLAY,
+                MobileIcon.HOME,
+                MobileIcon.FIND,
+                MobileIcon.LIB,
+                MobileIcon.NEW
             ),
             MobileIcon.entries
         )
