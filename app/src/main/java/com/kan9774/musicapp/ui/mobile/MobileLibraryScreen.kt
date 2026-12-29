@@ -137,7 +137,7 @@ fun MobileLibraryScreen(
                 modifier = Modifier.weight(1f)
             )
             MobileIconButton(
-                icon = TvIcon.SETTINGS,
+                icon = MobileIcon.SETTINGS,
                 contentDescription = "Ajustes",
                 onClick = onOpenSettings,
                 size = 44.dp

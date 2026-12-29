@@ -74,7 +74,8 @@ class MobileIconsTest {
                 MobileIcon.HOME,
                 MobileIcon.FIND,
                 MobileIcon.LIB,
-                MobileIcon.NEW
+                MobileIcon.NEW,
+                MobileIcon.SETTINGS
             ),
             MobileIcon.entries
         )

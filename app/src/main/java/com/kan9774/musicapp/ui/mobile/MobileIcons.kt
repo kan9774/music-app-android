@@ -36,7 +36,8 @@ enum class MobileIcon {
     HOME,
     FIND,
     LIB,
-    NEW
+    NEW,
+    SETTINGS
 }
 
 private const val ROUND_RECT_18 = "M7 3H17A4 4 0 0 1 21 7V17A4 4 0 0 1 17 21H7A4 4 0 0 1 3 17V7A4 4 0 0 1 7 3Z"
@@ -76,6 +77,10 @@ private val MOBILE_ICON_PATH_DATA: Map<MobileIcon, List<String>> = mapOf(
     MobileIcon.NEW to listOf(
         ROUND_RECT_18,
         "M12 8v8M8 12h8"
+    ),
+    MobileIcon.SETTINGS to listOf(
+        "M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12Z",
+        "M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 0 0-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 0 0-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 0 0-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 0 0-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 0 0 1.066-2.573c-.94-1.543.826-3.31 2.37-2.37 1 .608 2.296.07 2.572-1.065z"
     )
 )
 
@@ -110,6 +115,34 @@ private fun DrawScope.drawMobileIcon(icon: MobileIcon, tint: Color) {
         paths.forEach { path ->
             drawPath(path, tint, style = stroke)
         }
+    }
+}
+
+/** Botón circular con icono propio, misma geometría que [MobileIconButton] de TV. */
+@Composable
+fun MobileIconButton(
+    icon: MobileIcon,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 44.dp,
+    tint: Color = MobileText,
+    background: Color = Color.Transparent,
+    enabled: Boolean = true
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        MobileIconView(
+            icon = icon,
+            tint = if (enabled) tint else tint.copy(alpha = 0.35f),
+            modifier = Modifier.size(size * 0.46f)
+        )
     }
 }
 
