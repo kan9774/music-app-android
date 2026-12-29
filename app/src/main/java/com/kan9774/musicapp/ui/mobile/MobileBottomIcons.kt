@@ -12,10 +12,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
 
 /**
- * Íconos de la barra inferior de celular: mismo tamaño y trazo; contorno cuando
- * la pestaña está inactiva y relleno blanco cuando está activa.
+ * Iconos de la barra inferior de celular: mismos dibujos y etiquetas, trazo 1.25,
+ * sin relleno. El estado activo/inactivo solo cambia el color (blanco/gris).
  */
 @Composable
 fun MobileTabIcon(
@@ -25,105 +26,83 @@ fun MobileTabIcon(
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
-        drawTabIcon(tab, selected, tint)
+        drawTabIcon(tab, tint)
     }
 }
 
-private fun DrawScope.drawTabIcon(tab: MobileTab, selected: Boolean, tint: Color) {
-    val w = size.width
-    val h = size.height
-    val s = minOf(w, h)
-    val strokeWidth = s * 0.085f
-    val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    fun pt(x: Float, y: Float) = Offset(x * w, y * h)
-
-    fun drawShape(path: Path) {
-        if (selected) {
-            drawPath(path, tint)
-        } else {
-            drawPath(path, tint, style = stroke)
-        }
-    }
+private fun DrawScope.drawTabIcon(tab: MobileTab, tint: Color) {
+    val u = minOf(size.width, size.height) / MOBILE_ICON_GRID
+    val stroke = Stroke(
+        width = MOBILE_ICON_STROKE.dp.toPx(),
+        cap = StrokeCap.Round,
+        join = StrokeJoin.Round
+    )
+    fun p(x: Float, y: Float) = Offset(x * u, y * u)
 
     when (tab) {
         MobileTab.HOME -> {
             val house = Path().apply {
-                moveTo(0.5f * w, 0.13f * h)
-                lineTo(0.88f * w, 0.45f * h)
-                lineTo(0.80f * w, 0.45f * h)
-                lineTo(0.80f * w, 0.86f * h)
-                lineTo(0.59f * w, 0.86f * h)
-                lineTo(0.59f * w, 0.62f * h)
-                lineTo(0.41f * w, 0.62f * h)
-                lineTo(0.41f * w, 0.86f * h)
-                lineTo(0.20f * w, 0.86f * h)
-                lineTo(0.20f * w, 0.45f * h)
-                lineTo(0.12f * w, 0.45f * h)
+                moveTo(12f * u, 3f * u)
+                lineTo(21f * u, 11f * u)
+                lineTo(19.2f * u, 11f * u)
+                lineTo(19.2f * u, 21f * u)
+                lineTo(14f * u, 21f * u)
+                lineTo(14f * u, 15f * u)
+                lineTo(10f * u, 15f * u)
+                lineTo(10f * u, 21f * u)
+                lineTo(4.8f * u, 21f * u)
+                lineTo(4.8f * u, 11f * u)
+                lineTo(3f * u, 11f * u)
                 close()
             }
-            drawShape(house)
+            drawPath(house, tint, style = stroke)
         }
 
         MobileTab.SEARCH -> {
-            val center = pt(0.42f, 0.42f)
-            val radius = s * 0.25f
-            if (selected) {
-                drawCircle(tint, radius = radius, center = center)
-            } else {
-                drawCircle(tint, radius = radius, center = center, style = stroke)
-            }
-            drawLine(
-                tint,
-                pt(0.61f, 0.61f),
-                pt(0.86f, 0.86f),
-                strokeWidth,
-                StrokeCap.Round
-            )
+            drawCircle(tint, radius = 6f * u, center = p(10f, 10f), style = stroke)
+            drawLine(tint, p(14.6f, 14.6f), p(20.6f, 20.6f), stroke.width, StrokeCap.Round)
         }
 
         MobileTab.LIBRARY -> {
-            // Tres líneas verticales tipo lomo de libros; la última va inclinada.
-            val barWidth = 0.13f
-            fun verticalBar(left: Float) = Path().apply {
-                addRoundRect(
-                    androidx.compose.ui.geometry.RoundRect(
-                        left = left * w,
-                        top = 0.18f * h,
-                        right = (left + barWidth) * w,
-                        bottom = 0.84f * h,
-                        cornerRadius = CornerRadius(strokeWidth * 0.35f, strokeWidth * 0.35f)
-                    )
+            // Tres lomos de libro; el último va inclinado.
+            fun verticalBar(left: Float) {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = p(left, 4.3f),
+                    size = Size(3.1f * u, 16f * u),
+                    cornerRadius = CornerRadius(0.5f * u, 0.5f * u),
+                    style = stroke
                 )
             }
             val slanted = Path().apply {
-                moveTo(0.72f * w, 0.18f * h)
-                lineTo(0.85f * w, 0.18f * h)
-                lineTo(0.93f * w, 0.84f * h)
-                lineTo(0.80f * w, 0.84f * h)
+                moveTo(17.3f * u, 4.3f * u)
+                lineTo(20.4f * u, 4.3f * u)
+                lineTo(22.3f * u, 20.3f * u)
+                lineTo(19.2f * u, 20.3f * u)
                 close()
             }
-            drawShape(verticalBar(0.17f))
-            drawShape(verticalBar(0.42f))
-            drawShape(slanted)
+            verticalBar(4.1f)
+            verticalBar(10.1f)
+            drawPath(slanted, tint, style = stroke)
         }
 
         MobileTab.CREATE -> {
             val plus = Path().apply {
-                moveTo(0.42f * w, 0.14f * h)
-                lineTo(0.58f * w, 0.14f * h)
-                lineTo(0.58f * w, 0.42f * h)
-                lineTo(0.86f * w, 0.42f * h)
-                lineTo(0.86f * w, 0.58f * h)
-                lineTo(0.58f * w, 0.58f * h)
-                lineTo(0.58f * w, 0.86f * h)
-                lineTo(0.42f * w, 0.86f * h)
-                lineTo(0.42f * w, 0.58f * h)
-                lineTo(0.14f * w, 0.58f * h)
-                lineTo(0.14f * w, 0.42f * h)
-                lineTo(0.42f * w, 0.42f * h)
+                moveTo(10.1f * u, 3.4f * u)
+                lineTo(13.9f * u, 3.4f * u)
+                lineTo(13.9f * u, 10.1f * u)
+                lineTo(20.6f * u, 10.1f * u)
+                lineTo(20.6f * u, 13.9f * u)
+                lineTo(13.9f * u, 13.9f * u)
+                lineTo(13.9f * u, 20.6f * u)
+                lineTo(10.1f * u, 20.6f * u)
+                lineTo(10.1f * u, 13.9f * u)
+                lineTo(3.4f * u, 13.9f * u)
+                lineTo(3.4f * u, 10.1f * u)
+                lineTo(10.1f * u, 10.1f * u)
                 close()
             }
-            drawShape(plus)
+            drawPath(plus, tint, style = stroke)
         }
     }
 }

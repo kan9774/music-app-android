@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -100,7 +99,7 @@ fun MobileBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** Menú ⋯ de un tema: solo "Agregar a la cola" y "Agregar a playlist". */
+/** Menú ⋯ de un tema: dos iconos sin texto (cola y agregar a playlist). */
 @Composable
 fun MobileTrackOverflowMenu(
     trackTitle: String,
@@ -114,27 +113,33 @@ fun MobileTrackOverflowMenu(
             icon = TvIcon.MORE,
             contentDescription = "Opciones de $trackTitle",
             onClick = { expanded = true },
-            size = 36.dp,
+            size = 40.dp,
             tint = MobileTextSecondary
         )
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {
-            DropdownMenuItem(
-                text = { Text(text = "Agregar a la cola", color = MobileText, fontSize = 15.sp) },
-                onClick = {
-                    expanded = false
-                    onAddToQueue()
-                }
-            )
-            DropdownMenuItem(
-                text = { Text(text = "Agregar a playlist", color = MobileText, fontSize = 15.sp) },
-                onClick = {
-                    expanded = false
-                    onAddToPlaylist()
-                }
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                MobileActionIconButton(
+                    icon = MobileIcon.QUEUE_PLAY,
+                    contentDescription = "Agregar a la cola",
+                    onClick = {
+                        expanded = false
+                        onAddToQueue()
+                    },
+                    tint = MobileText
+                )
+                MobileActionIconButton(
+                    icon = MobileIcon.ADD_TRACK,
+                    contentDescription = "Agregar a playlist",
+                    onClick = {
+                        expanded = false
+                        onAddToPlaylist()
+                    },
+                    tint = MobileText
+                )
+            }
         }
     }
 }
@@ -195,32 +200,26 @@ fun MobileTrackRow(
         if (onToggleLike != null) {
             MobileLikeButton(track = track, liked = liked, onClick = onToggleLike, size = 36.dp)
         }
-        MobileTrackActions(onAddToQueue = onAddToQueue, onAddToPlaylist = onAddToPlaylist)
+        MobileTrackActions(
+            trackTitle = track.displayTitle,
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist
+        )
     }
 }
 
-/** Acciones de fila como íconos: agregar a la cola y agregar a playlist. */
+/** Acciones de fila: solo el menú ⋯ (abre cola y agregar a playlist). */
 @Composable
 private fun MobileTrackActions(
+    trackTitle: String,
     onAddToQueue: (() -> Unit)?,
     onAddToPlaylist: (() -> Unit)?
 ) {
-    if (onAddToQueue != null) {
-        MobileIconButton(
-            icon = TvIcon.QUEUE,
-            contentDescription = "Agregar a la cola",
-            onClick = onAddToQueue,
-            size = 32.dp,
-            tint = MobileTextSecondary
-        )
-    }
-    if (onAddToPlaylist != null) {
-        MobileIconButton(
-            icon = TvIcon.PLAYLIST_ADD,
-            contentDescription = "Agregar a playlist",
-            onClick = onAddToPlaylist,
-            size = 32.dp,
-            tint = MobileTextSecondary
+    if (onAddToQueue != null || onAddToPlaylist != null) {
+        MobileTrackOverflowMenu(
+            trackTitle = trackTitle,
+            onAddToQueue = { onAddToQueue?.invoke() },
+            onAddToPlaylist = { onAddToPlaylist?.invoke() }
         )
     }
 }
@@ -280,7 +279,11 @@ fun MobileNumberedTrackRow(
         if (onToggleLike != null) {
             MobileLikeButton(track = track, liked = liked, onClick = onToggleLike, size = 36.dp)
         }
-        MobileTrackActions(onAddToQueue = onAddToQueue, onAddToPlaylist = onAddToPlaylist)
+        MobileTrackActions(
+            trackTitle = track.displayTitle,
+            onAddToQueue = onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist
+        )
     }
 }
 

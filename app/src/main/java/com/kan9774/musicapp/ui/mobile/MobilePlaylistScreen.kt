@@ -29,7 +29,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -190,30 +189,19 @@ fun MobilePlaylistScreen(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false }
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(text = "Agregar tema", color = MobileText, fontSize = 15.sp) },
-                            leadingIcon = {
-                                TvIconView(icon = TvIcon.PLUS, tint = MobileText, modifier = Modifier.size(18.dp))
-                            },
-                            onClick = {
+                        MobilePlaylistActionsRow(
+                            sharedReadonly = list.sharedReadonly,
+                            onAddTrack = {
                                 menuExpanded = false
                                 actionError = null
                                 message = null
                                 adding = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = if (list.sharedReadonly) "Dejar de compartir" else "Compartir",
-                                    color = MobileText,
-                                    fontSize = 15.sp
-                                )
                             },
-                            leadingIcon = {
-                                TvIconView(icon = TvIcon.SHARE, tint = MobileText, modifier = Modifier.size(18.dp))
+                            onEdit = {
+                                menuExpanded = false
+                                renaming = true
                             },
-                            onClick = {
+                            onShare = {
                                 menuExpanded = false
                                 if (!busy) {
                                     busy = true
@@ -232,21 +220,8 @@ fun MobilePlaylistScreen(
                                         busy = false
                                     }
                                 }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(text = "Editar", color = MobileText, fontSize = 15.sp) },
-                            onClick = {
-                                menuExpanded = false
-                                renaming = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(text = "Eliminar playlist", color = AppError, fontSize = 15.sp) },
-                            leadingIcon = {
-                                TvIconView(icon = TvIcon.TRASH, tint = AppError, modifier = Modifier.size(18.dp))
                             },
-                            onClick = {
+                            onDelete = {
                                 menuExpanded = false
                                 deleting = true
                             }
