@@ -86,6 +86,7 @@ class MobileNavigationTest {
             composeRule.onNodeWithContentDescription("Ajustes").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Color de acento").assertIsDisplayed()
+            composeRule.onAllNodesWithText("Diagnóstico de Biblioteca").assertCountEquals(1)
         }
     }
 }

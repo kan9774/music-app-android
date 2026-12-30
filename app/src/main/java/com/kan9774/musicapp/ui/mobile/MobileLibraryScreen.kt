@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,6 +101,12 @@ fun MobileLibraryScreen(
     LaunchedEffect(section, catalog.likesSupported) {
         if (section == MobileLibrarySection.LIKES && catalog.likesSupported) {
             catalog.refreshLikes()
+        }
+    }
+    LaunchedEffect(catalog.loaded, catalog.tracks, section) {
+        if (catalog.loaded && catalog.tracks.isNotEmpty() && section == MobileLibrarySection.MUSIC) {
+            withFrameNanos { }
+            catalog.markCatalogListVisible()
         }
     }
 

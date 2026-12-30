@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kan9774.musicapp.api.ApiFailure
+import com.kan9774.musicapp.api.ApiTimingRecorder
+import com.kan9774.musicapp.api.ApiTimingSnapshot
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.ListWriteClient
 import com.kan9774.musicapp.api.ListWriteErrorKind
@@ -41,6 +43,7 @@ internal data class CatalogSnapshot(
 internal object CatalogMemoryCache {
     private var cachedConfig: ConnectionConfig? = null
     private var cachedSnapshot: CatalogSnapshot? = null
+    private var cachedDiagnostics: LibraryDiagnostics? = null
 
     @Synchronized
     fun get(config: ConnectionConfig): CatalogSnapshot? =
@@ -53,9 +56,19 @@ internal object CatalogMemoryCache {
     }
 
     @Synchronized
+    fun getDiagnostics(config: ConnectionConfig): LibraryDiagnostics? =
+        if (cachedConfig == config) cachedDiagnostics else null
+
+    @Synchronized
+    fun putDiagnostics(config: ConnectionConfig, diagnostics: LibraryDiagnostics?) {
+        if (cachedConfig == config) cachedDiagnostics = diagnostics
+    }
+
+    @Synchronized
     fun clear() {
         cachedConfig = null
         cachedSnapshot = null
+        cachedDiagnostics = null
     }
 }
 
@@ -80,6 +93,9 @@ class CatalogState(
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    /** Datos de la última carga de biblioteca terminada (solo medición). */
+    var diagnostics by mutableStateOf<LibraryDiagnostics?>(null)
+        private set
 
     /** null = todavía no se consultó /info; false = el servidor no anuncia likes. */
     var likesCapability by mutableStateOf<Boolean?>(null)
@@ -100,6 +116,8 @@ class CatalogState(
 
     private var inFlight = false
     private var likesInFlight = false
+    private var pendingDiagnosticsBase: LibraryDiagnostics? = null
+    private var pendingVisibleStartNanos = 0L
     private val pendingLikes = HashSet<String>()
     private var requestGeneration = 0
     private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -116,6 +134,7 @@ class CatalogState(
             likesLoaded = cached.likedTracks.isNotEmpty()
             loaded = true
             loading = false
+            diagnostics = CatalogMemoryCache.getDiagnostics(config)
         }
     }
 
@@ -124,15 +143,24 @@ class CatalogState(
         inFlight = true
         loading = true
         error = null
+        pendingDiagnosticsBase = null
         val generation = ++requestGeneration
         // La descarga corre en un scope aparte para que el timeout de 15 s pueda
         // liberar la UI aunque una conexión HTTP bloqueada tarde en responder.
         val deferred = fetchScope.async {
             try {
-                val snapshot = fetchCatalog()
+                val timing = ApiTimingRecorder()
+                val snapshot = fetchCatalog(timing)
+                val parsedAtNanos = System.nanoTime()
                 ensureActive()
                 CatalogMemoryCache.put(config, snapshot)
-                Result.success(snapshot)
+                Result.success(
+                    CatalogFetch(
+                        snapshot = snapshot,
+                        timing = timing.snapshot(),
+                        parsedAtNanos = parsedAtNanos
+                    )
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -148,7 +176,8 @@ class CatalogState(
                 return
             }
             result.fold(
-                onSuccess = { snapshot ->
+                onSuccess = { fetch ->
+                    val snapshot = fetch.snapshot
                     tracks = snapshot.tracks
                     lists = snapshot.lists
                     if (snapshot.likesCapability != null) {
@@ -161,6 +190,22 @@ class CatalogState(
                     loaded = true
                     error = null
                     persistSnapshot()
+                    val base = LibraryDiagnostics(
+                        serverResponseMs = fetch.timing.serverResponseMs,
+                        downloadMs = fetch.timing.downloadMs,
+                        downloadedBytes = fetch.timing.downloadedBytes,
+                        jsonParseMs = fetch.timing.parseMs,
+                        buildListMs = null,
+                        trackCount = snapshot.tracks.size,
+                        requestCount = fetch.timing.requestCount,
+                        notModifiedCount = fetch.timing.notModifiedCount,
+                        fullDownloadCount = fetch.timing.fullDownloadCount,
+                        timestampMillis = System.currentTimeMillis()
+                    )
+                    pendingDiagnosticsBase = base
+                    pendingVisibleStartNanos = fetch.parsedAtNanos
+                    diagnostics = base
+                    CatalogMemoryCache.putDiagnostics(config, base)
                 },
                 onFailure = { e ->
                     error = when (e) {
@@ -177,12 +222,29 @@ class CatalogState(
         }
     }
 
-    private fun fetchCatalog(): CatalogSnapshot {
-        val allTracks = fetchAllTracks()
-        val listsResponse = client.fetchLists()
+    /** La marca la pantalla cuando la lista ya se compuso y quedó visible. */
+    fun markCatalogListVisible() {
+        val base = pendingDiagnosticsBase ?: return
+        pendingDiagnosticsBase = null
+        val buildMs = ((System.nanoTime() - pendingVisibleStartNanos) / 1_000_000L)
+            .coerceAtLeast(0L)
+        val updated = base.copy(buildListMs = buildMs)
+        diagnostics = updated
+        CatalogMemoryCache.putDiagnostics(config, updated)
+    }
+
+    private data class CatalogFetch(
+        val snapshot: CatalogSnapshot,
+        val timing: ApiTimingSnapshot,
+        val parsedAtNanos: Long
+    )
+
+    private fun fetchCatalog(timing: ApiTimingRecorder): CatalogSnapshot {
+        val allTracks = fetchAllTracks(timing)
+        val listsResponse = client.fetchLists(timing)
         val tracksById = allTracks.associateBy { it.id }
         val resolvedLists = listsResponse.items.map { userList ->
-            val orderedIds = fetchAllListTrackIds(userList.id)
+            val orderedIds = fetchAllListTrackIds(userList.id, timing)
             CatalogList(
                 id = userList.id,
                 title = userList.displayName,
@@ -194,7 +256,7 @@ class CatalogState(
                 canEdit = userList.canEdit
             )
         }
-        val info = runCatching { client.fetchInfo() }.getOrNull()
+        val info = runCatching { client.fetchInfo(timing) }.getOrNull()
         return CatalogSnapshot(
             tracks = allTracks,
             lists = resolvedLists,
@@ -304,12 +366,12 @@ class CatalogState(
         }
     }
 
-    private fun fetchAllTracks(): List<Track> {
+    private fun fetchAllTracks(timing: ApiTimingRecorder): List<Track> {
         val result = ArrayList<Track>()
         val seen = HashSet<String>()
         var offset = 0
         while (true) {
-            val page = client.fetchTracks(limit = TRACKS_PAGE_SIZE, offset = offset)
+            val page = client.fetchTracks(limit = TRACKS_PAGE_SIZE, offset = offset, timing = timing)
             for (track in page.items) {
                 if (seen.add(track.id)) result.add(track)
             }
@@ -321,7 +383,7 @@ class CatalogState(
         return result
     }
 
-    private fun fetchAllListTrackIds(listId: Int): List<String> {
+    private fun fetchAllListTrackIds(listId: Int, timing: ApiTimingRecorder): List<String> {
         val result = ArrayList<String>()
         val seen = HashSet<String>()
         var offset = 0
@@ -329,7 +391,8 @@ class CatalogState(
             val page = client.fetchListItems(
                 listId = listId,
                 limit = LIST_ITEMS_PAGE_SIZE,
-                offset = offset
+                offset = offset,
+                timing = timing
             )
             for (item in page.items) {
                 if (seen.add(item.track.id)) result.add(item.track.id)

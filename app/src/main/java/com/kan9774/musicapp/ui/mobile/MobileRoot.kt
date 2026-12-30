@@ -417,6 +417,7 @@ fun MobileApp(
                                 config = config,
                                 accent = accent,
                                 currentProfileName = currentProfileName,
+                                diagnostics = catalog.diagnostics,
                                 onAddDevice = onAddDevice,
                                 onAccentChange = onAccentChange,
                                 onChangeConnection = onChangeConnection,

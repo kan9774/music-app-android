@@ -1,5 +1,9 @@
 package com.kan9774.musicapp.ui.mobile
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -44,6 +49,8 @@ import androidx.compose.ui.unit.sp
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.Track
 import com.kan9774.musicapp.catalog.CatalogState
+import com.kan9774.musicapp.catalog.LibraryDiagnostics
+import com.kan9774.musicapp.catalog.LibraryDiagnosticsFormat
 import com.kan9774.musicapp.ui.AccentOption
 import com.kan9774.musicapp.ui.ErrorBanner
 import com.kan9774.musicapp.ui.LocalAccent
@@ -206,12 +213,14 @@ fun MobileSettingsScreen(
     config: ConnectionConfig,
     accent: AccentOption,
     currentProfileName: String?,
+    diagnostics: LibraryDiagnostics?,
     onAddDevice: () -> Unit,
     onAccentChange: (AccentOption) -> Unit,
     onChangeConnection: () -> Unit,
     onRefreshLibrary: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -296,6 +305,55 @@ fun MobileSettingsScreen(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
             )
+        }
+
+        Text(
+            text = "Diagnóstico de Biblioteca",
+            color = MobileTextSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MobileSurface)
+                .border(1.dp, MobileLine, RoundedCornerShape(12.dp))
+                .padding(14.dp)
+        ) {
+            LibraryDiagnosticsFormat.detailLines(diagnostics).forEach { line ->
+                Text(
+                    text = line,
+                    color = MobileText,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, MobileLine, RoundedCornerShape(10.dp))
+                    .clickable {
+                        val text = LibraryDiagnosticsFormat.fullText(diagnostics)
+                        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        manager.setPrimaryClip(
+                            ClipData.newPlainText("Diagnóstico de Biblioteca", text)
+                        )
+                        Toast.makeText(context, "Diagnóstico copiado", Toast.LENGTH_SHORT).show()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Copiar",
+                    color = LocalAccent.current,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
 
         Text(

@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,6 +101,12 @@ fun MobileHomeScreen(
         val built = buildHomeRows(catalog.tracks, catalog.lists, shuffle = true)
         HomeRowsMemory.put(catalog.tracks, catalog.lists, built)
         rows = built
+    }
+    LaunchedEffect(catalog.loaded, rows) {
+        if (catalog.loaded && rows != null) {
+            withFrameNanos { }
+            catalog.markCatalogListVisible()
+        }
     }
 
     val emptyLibrary = catalog.tracks.isEmpty()
