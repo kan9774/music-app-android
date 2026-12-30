@@ -8,7 +8,11 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -21,6 +25,10 @@ import androidx.media3.session.SimpleBitmapLoader
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.kan9774.musicapp.MainActivity
+import com.kan9774.musicapp.isTelevisionDevice
+import com.kan9774.musicapp.overlay.PillLogic
+import com.kan9774.musicapp.overlay.PillOverlay
+import com.kan9774.musicapp.overlay.PillPermission
 import com.kan9774.musicapp.data.ConnectionStore
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -107,10 +115,42 @@ class AuthBitmapLoader(private val context: Context) : BitmapLoader {
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var bitmapLoader: AuthBitmapLoader? = null
+    private var player: Player? = null
+    private var pillOverlay: PillOverlay? = null
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) = refreshPill()
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
+                hidePillIfShowing()
+            } else {
+                refreshPill()
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshPill()
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = refreshPill()
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = refreshPill()
+
+        override fun onRepeatModeChanged(repeatMode: Int) = refreshPill()
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (player?.mediaItemCount == 0) {
+                hidePillIfShowing()
+            } else {
+                refreshPill()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) = refreshPill()
+    }
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        val exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(AuthDataSourceFactory(applicationContext)))
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -124,6 +164,8 @@ class PlaybackService : MediaSessionService() {
             .apply {
                 setWakeMode(C.WAKE_MODE_NETWORK)
             }
+        player = exoPlayer
+        exoPlayer.addListener(playerListener)
 
         val contentIntent = PendingIntent.getActivity(
             this,
@@ -136,41 +178,59 @@ class PlaybackService : MediaSessionService() {
 
         val loader = AuthBitmapLoader(applicationContext)
         bitmapLoader = loader
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaSession.Builder(this, exoPlayer)
             .setSessionActivity(contentIntent)
             .setBitmapLoader(loader)
             .build()
 
         val config = ConnectionStore.load(applicationContext)
         if (config != null) {
-            QueuePersistenceStore.restoreIntoPlayer(applicationContext, player, config)
+            QueuePersistenceStore.restoreIntoPlayer(applicationContext, exoPlayer, config)
         }
+
+        instance = this
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaSession?.player
+        val currentPlayer = mediaSession?.player
         val config = ConnectionStore.load(applicationContext)
-        if (player != null && config != null) {
+        if (currentPlayer != null && config != null) {
             runCatching {
-                QueuePersistenceStore.saveFromPlayer(applicationContext, player, config.queueConfigKey())
+                QueuePersistenceStore.saveFromPlayer(applicationContext, currentPlayer, config.queueConfigKey())
             }
         }
-        val playing = player != null &&
-            player.playWhenReady &&
-            player.playbackState != Player.STATE_IDLE &&
-            player.playbackState != Player.STATE_ENDED
+        val playing = currentPlayer != null &&
+            currentPlayer.playWhenReady &&
+            currentPlayer.playbackState != Player.STATE_IDLE &&
+            currentPlayer.playbackState != Player.STATE_ENDED
         if (QueueLogic.shouldStopWhenTaskRemoved(playing)) {
             // En pausa y con la app cerrada: se detiene el servicio y la notificación.
-            runCatching { player?.pause() }
-            runCatching { player?.clearMediaItems() }
+            runCatching { currentPlayer?.pause() }
+            runCatching { currentPlayer?.clearMediaItems() }
+            hidePillIfShowing()
             stopSelf()
+        } else {
+            requestShowPill()
         }
         super.onTaskRemoved(rootIntent)
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_SHOW_PILL -> requestShowPill()
+            ACTION_HIDE_PILL -> hidePillIfShowing()
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onDestroy() {
+        hidePillIfShowing()
+        pillOverlay?.release()
+        pillOverlay = null
+        player?.removeListener(playerListener)
+        player = null
         mediaSession?.let { session ->
             val config = ConnectionStore.load(applicationContext)
             if (config != null) {
@@ -184,6 +244,110 @@ class PlaybackService : MediaSessionService() {
         mediaSession = null
         bitmapLoader?.close()
         bitmapLoader = null
+        if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    private fun requestShowPill() {
+        if (!applicationContext.isTelevisionDevice()) return
+        val currentPlayer = player ?: return
+        val hasMedia = currentPlayer.currentMediaItem != null && currentPlayer.mediaItemCount > 0
+        if (!PillLogic.shouldShowPill(hasMedia, currentPlayer.playbackState)) return
+        if (!PillPermission.canDrawOverlays(applicationContext)) return
+        if (pillOverlay == null) {
+            pillOverlay = PillOverlay(
+                applicationContext,
+                ::nextFromPill,
+                ::previousFromPill,
+                ::toggleFromPill,
+                ::openAppFromPill
+            )
+        }
+        pillOverlay?.show()
+        refreshPill()
+    }
+
+    private fun hidePillIfShowing() {
+        pillOverlay?.hide()
+    }
+
+    private fun refreshPill() {
+        val overlay = pillOverlay ?: return
+        val currentPlayer = player ?: return
+        val hasMedia = currentPlayer.currentMediaItem != null && currentPlayer.mediaItemCount > 0
+        if (!PillLogic.shouldShowPill(hasMedia, currentPlayer.playbackState)) {
+            overlay.hide()
+            return
+        }
+        overlay.updatePlayer(currentPlayer)
+    }
+
+    private fun nextFromPill() {
+        val currentPlayer = player ?: return
+        if (currentPlayer.mediaItemCount == 0) return
+        when {
+            currentPlayer.hasNextMediaItem() -> currentPlayer.seekToNextMediaItem()
+            currentPlayer.repeatMode == Player.REPEAT_MODE_ALL -> currentPlayer.seekTo(0, 0L)
+        }
+    }
+
+    private fun previousFromPill() {
+        val currentPlayer = player ?: return
+        if (currentPlayer.mediaItemCount == 0) return
+        when {
+            currentPlayer.hasPreviousMediaItem() -> currentPlayer.seekToPreviousMediaItem()
+            currentPlayer.repeatMode == Player.REPEAT_MODE_ALL -> currentPlayer.seekTo(currentPlayer.mediaItemCount - 1, 0L)
+            else -> currentPlayer.seekTo(0, 0L)
+        }
+    }
+
+    private fun toggleFromPill() {
+        val currentPlayer = player ?: return
+        when {
+            currentPlayer.playbackState == Player.STATE_ENDED -> {
+                currentPlayer.seekTo(0, 0L)
+                currentPlayer.play()
+            }
+            currentPlayer.isPlaying -> currentPlayer.pause()
+            else -> {
+                if (currentPlayer.playerError != null) currentPlayer.prepare()
+                currentPlayer.play()
+            }
+        }
+    }
+
+    private fun openAppFromPill() {
+        hidePillIfShowing()
+        val intent = Intent(this, MainActivity::class.java)
+        intent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+        )
+        startActivity(intent)
+    }
+
+    companion object {
+        const val ACTION_SHOW_PILL = "com.kan9774.musicapp.action.SHOW_PILL"
+        const val ACTION_HIDE_PILL = "com.kan9774.musicapp.action.HIDE_PILL"
+
+        @Volatile
+        private var instance: PlaybackService? = null
+
+        fun showPill(context: Context) {
+            val current = instance
+            if (current != null) {
+                current.requestShowPill()
+                return
+            }
+            val intent = Intent(context, PlaybackService::class.java)
+                .setAction(ACTION_SHOW_PILL)
+            runCatching { context.startService(intent) }
+        }
+
+        fun hidePill(context: Context) {
+            val current = instance
+            if (current != null) current.hidePillIfShowing()
+        }
     }
 }

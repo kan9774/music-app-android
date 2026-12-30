@@ -34,6 +34,9 @@ import com.kan9774.musicapp.data.AppSettingsStore
 import com.kan9774.musicapp.data.ConnectionStore
 import com.kan9774.musicapp.playback.PlaybackService
 import com.kan9774.musicapp.playback.PlaybackSession
+import com.kan9774.musicapp.overlay.PillLogic
+import com.kan9774.musicapp.overlay.PillPermission
+import com.kan9774.musicapp.overlay.PillPermissionDialog
 import kotlinx.coroutines.launch
 import com.kan9774.musicapp.ui.AccentOption
 import com.kan9774.musicapp.ui.AppBackground
@@ -111,6 +114,9 @@ class MainActivity : ComponentActivity() {
                 }
                 CompositionLocalProvider(LocalAccent provides accent.color) {
                     val detail = crashDetail
+                    val pillPermissionAsked = remember {
+                        mutableStateOf(AppSettingsStore.pillPermissionAsked(this))
+                    }
                     if (detail != null) {
                         CrashScreen(
                             detail = detail,
@@ -126,6 +132,26 @@ class MainActivity : ComponentActivity() {
                             playback = playback,
                             inviteLink = inviteLinkState.value,
                             onInviteConsumed = { inviteLinkState.value = null }
+                        )
+                    }
+                    if (
+                        !tv &&
+                        !PillPermission.canDrawOverlays(this) &&
+                        !pillPermissionAsked.value &&
+                        playback.state.currentTrackId != null
+                    ) {
+                        PillPermissionDialog(
+                            onAllow = {
+                                pillPermissionAsked.value = true
+                                AppSettingsStore.markPillPermissionAsked(this)
+                                runCatching {
+                                    startActivity(PillPermission.settingsIntent(this))
+                                }
+                            },
+                            onDismiss = {
+                                pillPermissionAsked.value = true
+                                AppSettingsStore.markPillPermissionAsked(this)
+                            }
                         )
                     }
                 }
@@ -184,6 +210,23 @@ class MainActivity : ComponentActivity() {
                 true
             }
             else -> false
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Al volver a la app, la píldora deja de mostrarse.
+        PlaybackService.hidePill(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Al salir de la app, la píldora aparece si hay reproducción.
+        if (!isTelevision() && ::playback.isInitialized) {
+            val state = playback.state
+            if (PillLogic.shouldShowPill(state.currentTrackId != null, state.playbackState)) {
+                PlaybackService.showPill(this)
+            }
         }
     }
 
