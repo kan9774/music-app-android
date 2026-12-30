@@ -59,7 +59,7 @@ internal fun sha256Hex(value: String): String {
  * de conexión sensibles: solo identidad de servidor/perfil y el catálogo.
  */
 object CatalogCacheCodec {
-    const val VERSION = 1
+    const val VERSION = 2
 
     fun encode(
         identity: CatalogCacheIdentity,
@@ -100,6 +100,9 @@ object CatalogCacheCodec {
         put("liked_tracks", JSONArray().also { array ->
             snapshot.likedTracks.forEach { array.put(encodeTrack(it)) }
         })
+        put("etags", JSONObject().also { etags ->
+            snapshot.etags.forEach { (key, value) -> etags.put(key, value) }
+        })
         diagnostics?.let { d ->
             put("diagnostics", JSONObject().apply {
                 put("server_response_ms", d.serverResponseMs)
@@ -120,7 +123,8 @@ object CatalogCacheCodec {
     fun decode(raw: String, expected: CatalogCacheIdentity? = null): CatalogCacheLoad? {
         return try {
             val root = JSONObject(raw)
-            if (root.optInt("version", -1) != VERSION) return null
+            val version = root.optInt("version", -1)
+            if (version < 1 || version > VERSION) return null
 
             val server = root.getJSONObject("server")
             val host = server.getString("host")
@@ -170,6 +174,16 @@ object CatalogCacheCodec {
                 likedTracks.add(decodeTrack(likedArray.getJSONObject(i)))
             }
 
+            val etags = HashMap<String, String>()
+            root.optJSONObject("etags")?.let { obj ->
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val value = obj.nullableString(key)
+                    if (!value.isNullOrBlank()) etags[key] = value
+                }
+            }
+
             val diagnostics = root.optJSONObject("diagnostics")?.let { d ->
                 LibraryDiagnostics(
                     serverResponseMs = d.optLong("server_response_ms", 0L),
@@ -191,7 +205,8 @@ object CatalogCacheCodec {
                     tracks = tracks,
                     lists = lists,
                     likesCapability = root.nullableBoolean("likes_capability"),
-                    likedTracks = likedTracks
+                    likedTracks = likedTracks,
+                    etags = etags
                 ),
                 diagnostics = diagnostics,
                 savedAtMillis = root.optLong("saved_at_ms", 0L)

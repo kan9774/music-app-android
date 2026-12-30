@@ -76,6 +76,21 @@ class CatalogCacheTest {
     }
 
     @Test
+    fun `codec conserva los etags por pagina`() {
+        val withEtags = snapshot().copy(
+            etags = mapOf(
+                "tracks:200:0" to "\"lib-7-3-abc\"",
+                "lists" to "\"lists-xyz\"",
+                "likes:200:0" to "\"likes-7-3-def\""
+            )
+        )
+        val raw = CatalogCacheCodec.encode(identity, withEtags, null)
+        val decoded = CatalogCacheCodec.decode(raw, identity)
+        assertNotNull(decoded)
+        assertEquals(withEtags, decoded!!.snapshot)
+    }
+
+    @Test
     fun `no carga datos de otro perfil ni de otro servidor`() {
         val raw = CatalogCacheCodec.encode(identity, snapshot(), null)
 

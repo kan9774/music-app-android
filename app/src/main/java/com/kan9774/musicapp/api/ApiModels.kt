@@ -88,7 +88,8 @@ data class ReorderResult(
 data class ListsResponse(
     val items: List<UserList>,
     val total: Int?,
-    val libraryRevision: Int?
+    val libraryRevision: Int?,
+    val etag: String? = null
 )
 
 data class ListItem(
@@ -103,7 +104,8 @@ data class ListItemsPage(
     val offset: Int,
     val total: Int,
     val nextOffset: Int?,
-    val hasMore: Boolean
+    val hasMore: Boolean,
+    val etag: String? = null
 )
 
 data class TracksPage(
@@ -112,7 +114,8 @@ data class TracksPage(
     val offset: Int,
     val total: Int,
     val nextOffset: Int?,
-    val hasMore: Boolean
+    val hasMore: Boolean,
+    val etag: String? = null
 )
 
 data class LikedTrack(
@@ -127,7 +130,8 @@ data class LikesPage(
     val total: Int,
     val nextOffset: Int?,
     val hasMore: Boolean,
-    val libraryRevision: Int?
+    val libraryRevision: Int?,
+    val etag: String? = null
 )
 
 data class LikeResult(
@@ -239,7 +243,8 @@ object ApiParser {
             total = total,
             nextOffset = optInt(page, "next_offset"),
             hasMore = hasMore,
-            libraryRevision = optInt(json, "library_revision")
+            libraryRevision = optInt(json, "library_revision"),
+            etag = optString(json, "etag")
         )
     }
 
@@ -278,7 +283,8 @@ object ApiParser {
             offset = offset,
             total = total,
             nextOffset = nextOffset,
-            hasMore = hasMore
+            hasMore = hasMore,
+            etag = optString(json, "etag")
         )
     }
 
@@ -310,7 +316,8 @@ object ApiParser {
         return ListsResponse(
             items = items,
             total = optInt(json, "total"),
-            libraryRevision = optInt(json, "library_revision")
+            libraryRevision = optInt(json, "library_revision"),
+            etag = optString(json, "etag")
         )
     }
 
@@ -345,7 +352,8 @@ object ApiParser {
             offset = offset,
             total = total,
             nextOffset = optInt(page, "next_offset"),
-            hasMore = hasMore
+            hasMore = hasMore,
+            etag = optString(json, "etag")
         )
     }
 
