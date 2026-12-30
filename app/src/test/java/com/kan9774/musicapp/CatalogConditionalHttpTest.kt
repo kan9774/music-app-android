@@ -3,13 +3,19 @@ package com.kan9774.musicapp
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.kan9774.musicapp.api.ConnectionConfig
+import com.kan9774.musicapp.catalog.CatalogCache
 import com.kan9774.musicapp.catalog.CatalogCacheIdentity
+import com.kan9774.musicapp.catalog.CatalogCacheLoad
 import com.kan9774.musicapp.catalog.CatalogDiskStore
 import com.kan9774.musicapp.catalog.CatalogMemoryCache
+import com.kan9774.musicapp.catalog.CatalogSnapshot
 import com.kan9774.musicapp.catalog.CatalogState
+import com.kan9774.musicapp.catalog.LibraryDiagnostics
 import com.kan9774.musicapp.catalog.LibraryProfile
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -148,6 +154,60 @@ class CatalogConditionalHttpTest {
             running = false
             runCatching { serverSocket.close() }
             worker.join(1_000)
+        }
+    }
+
+    private class CountingCache(private val inner: CatalogDiskStore) : CatalogCache {
+        var saves = 0
+        override val scopeKey: String get() = inner.scopeKey
+        override fun load(): CatalogCacheLoad? = inner.load()
+        override fun save(snapshot: CatalogSnapshot, diagnostics: LibraryDiagnostics?) {
+            saves++
+            inner.save(snapshot, diagnostics)
+        }
+        override fun clear() = inner.clear()
+    }
+
+    @Test
+    fun `un 304 puro no toca el estado visible ni vuelve a guardar el disco`() = runBlocking {
+        val api = MiniApiServer()
+        try {
+            val config = ConnectionConfig("127.0.0.1", api.port, "token-prueba")
+            val profile = LibraryProfile(id = 1, name = "Ana")
+            val store = CatalogDiskStore(
+                context,
+                CatalogCacheIdentity(config.host, config.port, profile)
+            )
+            val first = CatalogState(config = config, diskCache = store)
+            first.refresh()
+            first.refreshLikes()
+
+            val counting = CountingCache(store)
+            CatalogMemoryCache.clear()
+            val second = CatalogState(config = config, diskCache = counting)
+            assertTrue(second.loaded)
+            second.refresh()
+            second.refreshLikes()
+            counting.saves = 0
+
+            val tracksBefore = second.tracks
+            val listsBefore = second.lists
+            val likesBefore = second.likedTracks
+            second.refresh()
+            second.refreshLikes()
+
+            assertSame(tracksBefore, second.tracks)
+            assertSame(listsBefore, second.lists)
+            assertSame(likesBefore, second.likedTracks)
+            assertEquals(0, counting.saves)
+            assertTrue((second.diagnostics?.notModifiedCount ?: 0) >= 2)
+
+            second.markLibraryEntry()
+            Thread.sleep(5)
+            second.markLibraryRowsVisible()
+            assertNotNull(second.diagnostics?.libraryVisibleMs)
+        } finally {
+            api.stop()
         }
     }
 

@@ -116,6 +116,7 @@ object CatalogCacheCodec {
                 put("full_download_count", d.fullDownloadCount)
                 put("timestamp_ms", d.timestampMillis)
                 putNullable("from_disk_ms", d.fromDiskMs)
+                putNullable("library_visible_ms", d.libraryVisibleMs)
             })
         }
     }.toString()
@@ -196,7 +197,8 @@ object CatalogCacheCodec {
                     notModifiedCount = d.optInt("not_modified_count", 0),
                     fullDownloadCount = d.optInt("full_download_count", 0),
                     timestampMillis = d.optLong("timestamp_ms", 0L),
-                    fromDiskMs = d.nullableLong("from_disk_ms")
+                    fromDiskMs = d.nullableLong("from_disk_ms"),
+                    libraryVisibleMs = d.nullableLong("library_visible_ms")
                 )
             }
 

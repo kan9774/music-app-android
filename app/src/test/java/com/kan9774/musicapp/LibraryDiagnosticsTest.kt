@@ -53,6 +53,14 @@ class LibraryDiagnosticsTest {
     }
 
     @Test
+    fun incluyeElTiempoDesdeElToqueDeBibliotecaHastaFilas() {
+        val lines = LibraryDiagnosticsFormat.detailLines(sample().copy(libraryVisibleMs = 87L))
+        assertTrue(lines.any { it.contains("Biblioteca desde el toque hasta filas: 87 ms") })
+        val pending = LibraryDiagnosticsFormat.detailLines(sample().copy(libraryVisibleMs = null))
+        assertTrue(pending.any { it.contains("Biblioteca desde el toque hasta filas: —") })
+    }
+
+    @Test
     fun sinDiagnosticoMuestraMensajeYNoRompeLaCopia() {
         val lines = LibraryDiagnosticsFormat.detailLines(null)
         assertTrue(lines.single().contains("Todavía no hay datos"))

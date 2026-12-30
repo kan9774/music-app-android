@@ -182,57 +182,60 @@ suspend fun buildHomeRows(
     lists: List<CatalogList>,
     shuffle: Boolean = false
 ): List<HomeRowModel> {
-    val (allAlbums, allGenres) = withContext(Dispatchers.IO) {
-        Pair(CatalogGrouping.albums(tracks), CatalogGrouping.genres(tracks))
-    }
-    val albumCollections = allAlbums.filter { it.tracks.size >= MIN_ALBUM_TRACKS }
-    val singleTracks = tracks.filter { track ->
-        !albumCollections.any { collection -> collection.tracks.any { it.id == track.id } }
-    }
-    val albumRowCards = albumCollections.map { collection ->
-        HomeCardModel(
-            key = "album:${collection.title}",
-            title = collection.title,
-            tracks = collection.tracks,
-            kind = HomeRowKind.ALBUMS
-        )
-    }.let { cards ->
-        if (singleTracks.isEmpty()) cards else cards.plus(
+    return withContext(Dispatchers.IO) {
+        val allAlbums = CatalogGrouping.albums(tracks)
+        val allGenres = CatalogGrouping.genres(tracks)
+        val albumCollections = allAlbums.filter { it.tracks.size >= MIN_ALBUM_TRACKS }
+        val multiAlbumIds = HashSet<String>()
+        for (collection in albumCollections) {
+            for (track in collection.tracks) multiAlbumIds.add(track.id)
+        }
+        val singleTracks = tracks.filter { it.id !in multiAlbumIds }
+        val albumRowCards = albumCollections.map { collection ->
             HomeCardModel(
-                key = "singles",
-                title = SINGLES_TITLE,
-                tracks = singleTracks,
+                key = "album:${collection.title}",
+                title = collection.title,
+                tracks = collection.tracks,
                 kind = HomeRowKind.ALBUMS
             )
-        )
-    }
-    val rows = listOf(
-        HomeRowModel(HomeRowKind.LISTS, "Listas", listCards(lists)),
-        HomeRowModel(HomeRowKind.ALBUMS, "Álbumes", albumRowCards),
-        HomeRowModel(
-            HomeRowKind.GENRES,
-            "Géneros",
-            allGenres.map { collection ->
+        }.let { cards ->
+            if (singleTracks.isEmpty()) cards else cards.plus(
                 HomeCardModel(
-                    key = "genre:${collection.title}",
-                    title = collection.title,
-                    tracks = collection.tracks,
-                    kind = HomeRowKind.GENRES
+                    key = "singles",
+                    title = SINGLES_TITLE,
+                    tracks = singleTracks,
+                    kind = HomeRowKind.ALBUMS
                 )
-            }
-        )
-    )
-    return if (shuffle) {
-        rows.map { row ->
-            row.copy(
-                cards = if (row.kind == HomeRowKind.ALBUMS || row.kind == HomeRowKind.GENRES) {
-                    row.cards.shuffled()
-                } else {
-                    row.cards
-                }
             )
         }
-    } else {
-        rows
+        val rows = listOf(
+            HomeRowModel(HomeRowKind.LISTS, "Listas", listCards(lists)),
+            HomeRowModel(HomeRowKind.ALBUMS, "Álbumes", albumRowCards),
+            HomeRowModel(
+                HomeRowKind.GENRES,
+                "Géneros",
+                allGenres.map { collection ->
+                    HomeCardModel(
+                        key = "genre:${collection.title}",
+                        title = collection.title,
+                        tracks = collection.tracks,
+                        kind = HomeRowKind.GENRES
+                    )
+                }
+            )
+        )
+        if (shuffle) {
+            rows.map { row ->
+                row.copy(
+                    cards = if (row.kind == HomeRowKind.ALBUMS || row.kind == HomeRowKind.GENRES) {
+                        row.cards.shuffled()
+                    } else {
+                        row.cards
+                    }
+                )
+            }
+        } else {
+            rows
+        }
     }
 }

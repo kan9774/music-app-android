@@ -15,7 +15,9 @@ data class LibraryDiagnostics(
     val fullDownloadCount: Int,
     val timestampMillis: Long,
     /** Tiempo que tardó la biblioteca guardada en disco en mostrarse al abrir la app. */
-    val fromDiskMs: Long? = null
+    val fromDiskMs: Long? = null,
+    /** Tiempo desde que se toca Biblioteca hasta el primer cuadro con filas. */
+    val libraryVisibleMs: Long? = null
 ) {
     val downloadedKb: Double
         get() = downloadedBytes / 1024.0
@@ -50,6 +52,7 @@ object LibraryDiagnosticsFormat {
         val kb = String.format(Locale.US, "%.1f", diagnostics.downloadedKb)
         val build = diagnostics.buildListMs?.let { "$it ms" } ?: "pendiente de verse"
         val fromDisk = diagnostics.fromDiskMs?.let { "$it ms" } ?: "—"
+        val libraryVisible = diagnostics.libraryVisibleMs?.let { "$it ms" } ?: "—"
         val cacheLine = when {
             diagnostics.notModifiedCount > 0 && diagnostics.fullDownloadCount > 0 ->
                 "304 (ETag): sí (${diagnostics.notModifiedCount} de ${diagnostics.requestCount} pedidos) · también bajó todo en ${diagnostics.fullDownloadCount}"
@@ -63,6 +66,7 @@ object LibraryDiagnosticsFormat {
             "Descarga: ${diagnostics.downloadMs} ms · $kb KB",
             "Procesado del JSON: ${diagnostics.jsonParseMs} ms",
             "Armado de la lista hasta verse: $build",
+            "Biblioteca desde el toque hasta filas: $libraryVisible",
             "Mostrado desde disco (ms): $fromDisk",
             "Temas: ${diagnostics.trackCount}",
             "Pedidos: ${diagnostics.requestCount}",

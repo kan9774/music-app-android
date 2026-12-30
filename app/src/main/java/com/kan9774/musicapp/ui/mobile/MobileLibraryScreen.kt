@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -58,7 +59,9 @@ import com.kan9774.musicapp.ui.LocalAccent
 import com.kan9774.musicapp.ui.PlaylistCover
 import com.kan9774.musicapp.ui.TvIcon
 import com.kan9774.musicapp.ui.TvIconView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class MobileLibrarySection(val label: String) {
     MUSIC("Música"),
@@ -70,6 +73,34 @@ enum class MobileLibrarySection(val label: String) {
 }
 
 private fun countLabel(count: Int): String = if (count == 1) "1 tema" else "$count temas"
+
+/** Cache en memoria de los agrupamientos de Biblioteca por instancia de catálogo. */
+private object MobileGroupingCache {
+    private var albumsTracks: List<Track>? = null
+    private var albumsValue: List<CatalogCollection>? = null
+    private var artistsTracks: List<Track>? = null
+    private var artistsValue: List<CatalogCollection>? = null
+
+    @Synchronized
+    fun albums(tracks: List<Track>): List<CatalogCollection>? =
+        if (albumsTracks === tracks) albumsValue else null
+
+    @Synchronized
+    fun putAlbums(tracks: List<Track>, value: List<CatalogCollection>) {
+        albumsTracks = tracks
+        albumsValue = value
+    }
+
+    @Synchronized
+    fun artists(tracks: List<Track>): List<CatalogCollection>? =
+        if (artistsTracks === tracks) artistsValue else null
+
+    @Synchronized
+    fun putArtists(tracks: List<Track>, value: List<CatalogCollection>) {
+        artistsTracks = tracks
+        artistsValue = value
+    }
+}
 
 /** Secciones visibles de Biblioteca: "Tus me gusta" solo si el servidor lo soporta. */
 fun visibleMobileLibrarySections(likesSupported: Boolean): List<MobileLibrarySection> =
@@ -108,24 +139,16 @@ fun MobileLibraryScreen(
     LaunchedEffect(catalog.loaded, catalog.tracks, section) {
         if (catalog.loaded && catalog.tracks.isNotEmpty() && section == MobileLibrarySection.MUSIC) {
             withFrameNanos { }
+            catalog.markLibraryRowsVisible()
             catalog.markCatalogListVisible()
         }
     }
-
-    val albums = remember(catalog.tracks) { CatalogGrouping.albums(catalog.tracks) }
-    val artists = remember(catalog.tracks) { CatalogGrouping.artists(catalog.tracks) }
 
     val filteredTracks = remember(query, catalog.tracks) {
         if (query.isBlank()) catalog.tracks else filterTracks(catalog.tracks, query)
     }
     val filteredPlaylists = remember(query, catalog.lists) {
         catalog.lists.filter { textMatchesQuery(it.title, query) }
-    }
-    val filteredAlbums = remember(query, albums) {
-        albums.filter { textMatchesQuery(it.title, query) }
-    }
-    val filteredArtists = remember(query, artists) {
-        artists.filter { textMatchesQuery(it.title, query) }
     }
     val filteredLiked = remember(query, catalog.likedTracks) {
         if (query.isBlank()) catalog.likedTracks else filterTracks(catalog.likedTracks, query)
@@ -347,25 +370,69 @@ fun MobileLibraryScreen(
                 }
 
                 section == MobileLibrarySection.ALBUMS -> {
-                    MobileCollectionList(
-                        config = config,
-                        title = "álbumes",
-                        collections = filteredAlbums,
-                        kind = HomeRowKind.ALBUMS,
-                        listState = listState,
-                        onOpenCollection = onOpenCollection
-                    )
+                    val albums by produceState(
+                        initialValue = MobileGroupingCache.albums(catalog.tracks),
+                        catalog.tracks
+                    ) {
+                        if (value == null) {
+                            val computed = withContext(Dispatchers.Default) {
+                                CatalogGrouping.albums(catalog.tracks)
+                            }
+                            MobileGroupingCache.putAlbums(catalog.tracks, computed)
+                            value = computed
+                        }
+                    }
+                    val loadedAlbums = albums
+                    if (loadedAlbums == null) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = accent)
+                        }
+                    } else {
+                        val filteredAlbums = remember(query, loadedAlbums) {
+                            loadedAlbums.filter { textMatchesQuery(it.title, query) }
+                        }
+                        MobileCollectionList(
+                            config = config,
+                            title = "álbumes",
+                            collections = filteredAlbums,
+                            kind = HomeRowKind.ALBUMS,
+                            listState = listState,
+                            onOpenCollection = onOpenCollection
+                        )
+                    }
                 }
 
                 section == MobileLibrarySection.ARTISTS -> {
-                    MobileCollectionList(
-                        config = config,
-                        title = "artistas",
-                        collections = filteredArtists,
-                        kind = HomeRowKind.ARTISTS,
-                        listState = listState,
-                        onOpenCollection = onOpenCollection
-                    )
+                    val artists by produceState(
+                        initialValue = MobileGroupingCache.artists(catalog.tracks),
+                        catalog.tracks
+                    ) {
+                        if (value == null) {
+                            val computed = withContext(Dispatchers.Default) {
+                                CatalogGrouping.artists(catalog.tracks)
+                            }
+                            MobileGroupingCache.putArtists(catalog.tracks, computed)
+                            value = computed
+                        }
+                    }
+                    val loadedArtists = artists
+                    if (loadedArtists == null) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = accent)
+                        }
+                    } else {
+                        val filteredArtists = remember(query, loadedArtists) {
+                            loadedArtists.filter { textMatchesQuery(it.title, query) }
+                        }
+                        MobileCollectionList(
+                            config = config,
+                            title = "artistas",
+                            collections = filteredArtists,
+                            kind = HomeRowKind.ARTISTS,
+                            listState = listState,
+                            onOpenCollection = onOpenCollection
+                        )
+                    }
                 }
 
                 section == MobileLibrarySection.LIKES -> {

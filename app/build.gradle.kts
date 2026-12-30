@@ -21,8 +21,8 @@ android {
         applicationId = "com.kan9774.musicapp"
         minSdk = 23
         targetSdk = 37
-        versionCode = 19
-        versionName = "1.15"
+        versionCode = 20
+        versionName = "1.16"
     }
 
     buildFeatures {

@@ -129,7 +129,8 @@ fun MobileMusicAppRoot(
             val profile = profileIdentity
             CatalogState(
                 config = current,
-                diskCache = profile?.let { diskStoreFor(current, it) }
+                diskCache = profile?.let { diskStoreFor(current, it) },
+                loadCacheAsync = true
             )
         }
     }
@@ -599,7 +600,12 @@ fun MobileApp(
                     if (route == null) {
                         MobileBottomBar(
                             selected = tab,
-                            onSelect = { tab = it }
+                            onSelect = { nextTab ->
+                                if (nextTab == MobileTab.LIBRARY && tab != MobileTab.LIBRARY) {
+                                    catalog.markLibraryEntry()
+                                }
+                                tab = nextTab
+                            }
                         )
                     }
                 }

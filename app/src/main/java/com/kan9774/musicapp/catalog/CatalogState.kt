@@ -26,9 +26,11 @@ import com.kan9774.musicapp.api.UserList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -98,7 +100,13 @@ class CatalogState(
     private val client: LocalApiClient = LocalApiClient(config),
     private val timeoutMillis: Long = CATALOG_LOAD_TIMEOUT_MILLIS,
     private val likesWriter: LikesWriter = LikesWriteClient(config),
-    private val diskCache: CatalogCache? = null
+    private val diskCache: CatalogCache? = null,
+    /**
+     * En la app se activa para leer/escribir la caché de disco fuera del hilo
+     * principal. Los tests y llamadas simples conservan la carga síncrona.
+     */
+    private val loadCacheAsync: Boolean = false,
+    private val asyncDiskWrites: Boolean = loadCacheAsync
 ) {
     var tracks by mutableStateOf<List<Track>>(emptyList())
         private set
@@ -145,50 +153,68 @@ class CatalogState(
     private var likesInFlight = false
     private var pendingDiagnosticsBase: LibraryDiagnostics? = null
     private var pendingVisibleStartNanos = 0L
+    private var libraryEntryStartNanos: Long? = null
     private val pendingLikes = HashSet<String>()
     private var requestGeneration = 0
     private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeClient = ListWriteClient(config)
+    private var cacheLoadJob: Job? = null
+    private val diskSaveLock = Any()
+    private var pendingDiskSnapshot: CatalogSnapshot? = null
+    private var pendingDiskDiagnostics: LibraryDiagnostics? = null
+    private var pendingDiskVersion = 0
+    private var writtenDiskVersion = 0
+    private var diskSaveRunning = false
 
     init {
         val cached = CatalogMemoryCache.get(config, memoryScope)
         if (cached != null) {
-            tracks = cached.tracks
-            lists = cached.lists
-            likesCapability = cached.likesCapability
-            likedTracks = cached.likedTracks
-            likedIds = cached.likedTracks.mapTo(HashSet()) { it.id }
-            etags = cached.etags.toMutableMap()
-            likesLoaded = cached.likedTracks.isNotEmpty() || cached.likesCapability == true
-            loaded = true
-            loading = false
-            hasCachedData = true
+            applyCachedSnapshot(cached)
             diskSaved = diskCache == null
             diagnostics = CatalogMemoryCache.getDiagnostics(config, memoryScope)
-        } else {
-            val disk = runCatching { diskCache?.load() }.getOrNull()
-            if (disk != null) {
-                val snapshot = disk.snapshot
-                tracks = snapshot.tracks
-                lists = snapshot.lists
-                likesCapability = snapshot.likesCapability
-                likedTracks = snapshot.likedTracks
-                likedIds = snapshot.likedTracks.mapTo(HashSet()) { it.id }
-                etags = snapshot.etags.toMutableMap()
-                likesLoaded = snapshot.likedTracks.isNotEmpty() || snapshot.likesCapability == true
-                loaded = true
-                loading = false
-                hasCachedData = true
-                diskSaved = true
-                val savedDiagnostics = disk.diagnostics
-                diagnostics = savedDiagnostics?.copy(fromDiskMs = disk.loadMs)
-                    ?: LibraryDiagnostics.fromDiskCache(
-                        trackCount = snapshot.tracks.size,
-                        fromDiskMs = disk.loadMs,
-                        timestampMillis = disk.savedAtMillis
-                    )
+        } else if (diskCache != null) {
+            val cache = diskCache
+            if (loadCacheAsync) {
+                loading = true
+                cacheLoadJob = fetchScope.launch {
+                    val disk = runCatching { cache.load() }.getOrNull()
+                    if (disk != null) {
+                        withContext(Dispatchers.Main.immediate) { applyDiskLoad(disk) }
+                    } else {
+                        withContext(Dispatchers.Main.immediate) { loading = false }
+                    }
+                }
+            } else {
+                val disk = runCatching { cache.load() }.getOrNull()
+                if (disk != null) applyDiskLoad(disk)
             }
         }
+    }
+
+    private fun applyCachedSnapshot(snapshot: CatalogSnapshot) {
+        tracks = snapshot.tracks
+        lists = snapshot.lists
+        likesCapability = snapshot.likesCapability
+        likedTracks = snapshot.likedTracks
+        likedIds = snapshot.likedTracks.mapTo(HashSet()) { it.id }
+        etags = snapshot.etags.toMutableMap()
+        likesLoaded = snapshot.likedTracks.isNotEmpty() || snapshot.likesCapability == true
+        loaded = true
+        hasCachedData = true
+    }
+
+    private fun applyDiskLoad(disk: CatalogCacheLoad) {
+        val snapshot = disk.snapshot
+        applyCachedSnapshot(snapshot)
+        loading = false
+        diskSaved = true
+        val savedDiagnostics = disk.diagnostics
+        diagnostics = savedDiagnostics?.copy(fromDiskMs = disk.loadMs)
+            ?: LibraryDiagnostics.fromDiskCache(
+                trackCount = snapshot.tracks.size,
+                fromDiskMs = disk.loadMs,
+                timestampMillis = disk.savedAtMillis
+            )
     }
 
     /** Borra el acceso guardado (caché y estado) cuando el servidor revocó el token. */
@@ -209,6 +235,7 @@ class CatalogState(
         diskSaved = false
         offlineNotice = false
         diagnostics = null
+        libraryEntryStartNanos = null
         error = REVOKED_ERROR
         accessRevoked = true
         CatalogMemoryCache.clear()
@@ -225,8 +252,10 @@ class CatalogState(
     suspend fun refresh() {
         if (inFlight) return
         inFlight = true
-        loading = true
-        error = null
+        cacheLoadJob?.join()
+        val hadCachedData = loaded && (tracks.isNotEmpty() || lists.isNotEmpty())
+        if (!hadCachedData) loading = true
+        if (error != null) error = null
         pendingDiagnosticsBase = null
         val generation = ++requestGeneration
         // La descarga corre en un scope aparte para que el timeout de 15 s pueda
@@ -234,12 +263,13 @@ class CatalogState(
         val deferred = fetchScope.async {
             try {
                 val timing = ApiTimingRecorder()
-                val snapshot = fetchCatalog(timing)
+                val fetched = fetchCatalog(timing)
                 val parsedAtNanos = System.nanoTime()
                 ensureActive()
                 Result.success(
                     CatalogFetch(
-                        snapshot = snapshot,
+                        snapshot = fetched.snapshot,
+                        notModifiedOnly = fetched.notModifiedOnly,
                         timing = timing.snapshot(),
                         parsedAtNanos = parsedAtNanos
                     )
@@ -262,28 +292,35 @@ class CatalogState(
             result.fold(
                 onSuccess = { fetch ->
                     val snapshot = fetch.snapshot
-                    val tracksChanged = snapshot.tracks != tracks
-                    val listsChanged = snapshot.lists != lists
+                    val notModifiedOnly = fetch.notModifiedOnly && snapshot.etags == etags
                     val capabilityChanged = snapshot.likesCapability != null &&
                         snapshot.likesCapability != likesCapability
-                    val etagsChanged = snapshot.etags != etags
+                    val tracksChanged = !notModifiedOnly && snapshot.tracks != tracks
+                    val listsChanged = !notModifiedOnly && snapshot.lists != lists
+                    val etagsChanged = !notModifiedOnly && snapshot.etags != etags
                     val changed = tracksChanged || listsChanged || capabilityChanged
                     if (tracksChanged) tracks = snapshot.tracks
                     if (listsChanged) lists = snapshot.lists
                     if (etagsChanged) etags = snapshot.etags.toMutableMap()
                     if (snapshot.likesCapability != null) {
-                        likesCapability = snapshot.likesCapability
-                        if (snapshot.likesCapability != true) {
+                        if (likesCapability != snapshot.likesCapability) {
+                            likesCapability = snapshot.likesCapability
+                        }
+                        if (snapshot.likesCapability != true &&
+                            (likedIds.isNotEmpty() || likedTracks.isNotEmpty())
+                        ) {
                             likedIds = emptySet()
                             likedTracks = emptyList()
                         }
                     }
-                    loaded = true
-                    error = null
-                    offlineNotice = false
-                    accessRevoked = false
+                    if (!loaded) loaded = true
+                    if (error != null) error = null
+                    if (offlineNotice) offlineNotice = false
+                    if (accessRevoked) accessRevoked = false
                     hasCachedData = hasCachedData || tracks.isNotEmpty() || lists.isNotEmpty()
-                    if (changed || etagsChanged || !diskSaved) persistSnapshot()
+                    if (changed || etagsChanged || (!notModifiedOnly && !diskSaved)) {
+                        persistSnapshot()
+                    }
                     val base = LibraryDiagnostics(
                         serverResponseMs = fetch.timing.serverResponseMs,
                         downloadMs = fetch.timing.downloadMs,
@@ -295,10 +332,14 @@ class CatalogState(
                         notModifiedCount = fetch.timing.notModifiedCount,
                         fullDownloadCount = fetch.timing.fullDownloadCount,
                         timestampMillis = System.currentTimeMillis(),
-                        fromDiskMs = diagnostics?.fromDiskMs
+                        fromDiskMs = diagnostics?.fromDiskMs,
+                        libraryVisibleMs = diagnostics?.libraryVisibleMs
                     )
-                    pendingDiagnosticsBase = base
-                    pendingVisibleStartNanos = fetch.parsedAtNanos
+                    // Un 304 puro no cambia el catálogo visible ni vuelve a armar la lista.
+                    if (!notModifiedOnly) {
+                        pendingDiagnosticsBase = base
+                        pendingVisibleStartNanos = fetch.parsedAtNanos
+                    }
                     diagnostics = base
                     CatalogMemoryCache.putDiagnostics(config, base, memoryScope)
                 },
@@ -318,7 +359,7 @@ class CatalogState(
         } finally {
             if (generation == requestGeneration) {
                 inFlight = false
-                loading = false
+                if (loading) loading = false
             }
         }
     }
@@ -334,23 +375,52 @@ class CatalogState(
         CatalogMemoryCache.putDiagnostics(config, updated, memoryScope)
     }
 
+    /** Marca el instante en que el usuario toca Biblioteca. */
+    fun markLibraryEntry() {
+        libraryEntryStartNanos = System.nanoTime()
+    }
+
+    /** Marca el primer cuadro con filas de Biblioteca y guarda el tiempo desde el toque. */
+    fun markLibraryRowsVisible() {
+        val started = libraryEntryStartNanos ?: return
+        libraryEntryStartNanos = null
+        val elapsed = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(0L)
+        val base = diagnostics ?: LibraryDiagnostics.fromDiskCache(
+            trackCount = tracks.size,
+            fromDiskMs = 0L,
+            timestampMillis = System.currentTimeMillis()
+        )
+        val updated = base.copy(libraryVisibleMs = elapsed)
+        diagnostics = updated
+        CatalogMemoryCache.putDiagnostics(config, updated, memoryScope)
+    }
+
     private data class CatalogFetch(
         val snapshot: CatalogSnapshot,
+        val notModifiedOnly: Boolean,
         val timing: ApiTimingSnapshot,
         val parsedAtNanos: Long
     )
 
-    private fun fetchCatalog(timing: ApiTimingRecorder): CatalogSnapshot {
+    private data class CatalogSnapshotFetch(
+        val snapshot: CatalogSnapshot,
+        val notModifiedOnly: Boolean
+    )
+
+    private fun fetchCatalog(timing: ApiTimingRecorder): CatalogSnapshotFetch {
         val previousTracks = tracks
         val previousLists = lists
         val requestEtags = etags.toMap()
         val newEtags = HashMap(requestEtags)
-        val allTracks = fetchAllTracks(timing, requestEtags, newEtags, previousTracks)
+        val tracksFetch = fetchAllTracks(timing, requestEtags, newEtags, previousTracks)
+        val allTracks = tracksFetch.first
+        var notModifiedOnly = tracksFetch.second
 
         val listsResult = client.fetchListsConditional(
             ifNoneMatch = requestEtags[LISTS_ETAG_KEY],
             timing = timing
         )
+        notModifiedOnly = notModifiedOnly && listsResult.notModified
         val userLists: List<UserList>
         if (listsResult.notModified) {
             listsResult.etag?.let { newEtags[LISTS_ETAG_KEY] = it }
@@ -373,16 +443,18 @@ class CatalogState(
             userLists = response.items
         }
 
-        val tracksById = allTracks.associateBy { it.id }
+        val tracksById = if (userLists.isEmpty()) emptyMap() else allTracks.associateBy { it.id }
         val previousListsById = previousLists.associateBy { it.id }
         val resolvedLists = userLists.map { userList ->
-            val orderedIds = fetchAllListTrackIds(
+            val listFetch = fetchAllListTrackIds(
                 listId = userList.id,
                 timing = timing,
                 requestEtags = requestEtags,
                 newEtags = newEtags,
                 previousTracks = previousListsById[userList.id]?.tracks.orEmpty()
             )
+            notModifiedOnly = notModifiedOnly && listFetch.second
+            val orderedIds = listFetch.first
             CatalogList(
                 id = userList.id,
                 title = userList.displayName,
@@ -395,12 +467,15 @@ class CatalogState(
             )
         }
         val info = runCatching { client.fetchInfo(timing) }.getOrNull()
-        return CatalogSnapshot(
-            tracks = allTracks,
-            lists = resolvedLists,
-            likesCapability = info?.likesCapability,
-            likedTracks = likedTracks,
-            etags = newEtags
+        return CatalogSnapshotFetch(
+            snapshot = CatalogSnapshot(
+                tracks = allTracks,
+                lists = resolvedLists,
+                likesCapability = info?.likesCapability,
+                likedTracks = likedTracks,
+                etags = newEtags
+            ),
+            notModifiedOnly = notModifiedOnly
         )
     }
 
@@ -408,37 +483,40 @@ class CatalogState(
     suspend fun refreshLikes() {
         if (likesInFlight) return
         likesInFlight = true
-        likesLoading = true
-        likesError = null
+        cacheLoadJob?.join()
+        val hadCachedLikes = likedTracks.isNotEmpty() || likesCapability != null
+        if (!hadCachedLikes) likesLoading = true
+        if (likesError != null) likesError = null
         try {
             if (likesCapability == null) {
                 val info = withContext(Dispatchers.IO) { client.fetchInfo() }
                 val changedCapability = info.likesCapability != likesCapability
-                likesCapability = info.likesCapability
+                if (changedCapability) likesCapability = info.likesCapability
                 if (changedCapability || !diskSaved) persistSnapshot()
             }
             if (likesCapability != true) {
-                likesLoaded = true
+                if (!likesLoaded) likesLoaded = true
                 return
             }
             val requestEtags = etags.toMap()
             val fetched = withContext(Dispatchers.IO) {
                 fetchAllLikes(requestEtags, likedTracks)
             }
-            val result = fetched.first
-            val updatedEtags = fetched.second
-            val etagsChanged = updatedEtags != etags
+            val result = fetched.likes
+            val updatedEtags = fetched.etags
+            val notModifiedOnly = fetched.notModifiedOnly && updatedEtags == etags
+            val etagsChanged = !notModifiedOnly && updatedEtags != etags
             if (etagsChanged) etags = updatedEtags.toMutableMap()
-            val changed = result != likedTracks
+            val changed = !notModifiedOnly && result != likedTracks
             if (changed) {
                 likedTracks = result
                 likedIds = result.mapTo(HashSet()) { it.id }
             }
-            likesLoaded = true
-            likesError = null
-            offlineNotice = false
-            hasCachedData = hasCachedData || result.isNotEmpty()
-            if (changed || etagsChanged || !diskSaved) persistSnapshot()
+            if (!likesLoaded) likesLoaded = true
+            if (likesError != null) likesError = null
+            if (offlineNotice) offlineNotice = false
+            hasCachedData = hasCachedData || likedTracks.isNotEmpty()
+            if (changed || etagsChanged || (!notModifiedOnly && !diskSaved)) persistSnapshot()
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiFailure) {
@@ -454,17 +532,24 @@ class CatalogState(
             if (hasCachedData) offlineNotice = true
         } finally {
             likesInFlight = false
-            likesLoading = false
+            if (likesLoading) likesLoading = false
         }
     }
+
+    private data class LikesFetch(
+        val likes: List<Track>,
+        val etags: Map<String, String>,
+        val notModifiedOnly: Boolean
+    )
 
     private fun fetchAllLikes(
         requestEtags: Map<String, String>,
         previousLikes: List<Track>
-    ): Pair<List<Track>, Map<String, String>> {
+    ): LikesFetch {
         val result = ArrayList<Track>()
         val seen = HashSet<String>()
         val newEtags = HashMap(requestEtags)
+        var notModifiedOnly = true
         var offset = 0
         while (true) {
             val key = likesEtagKey(offset)
@@ -490,6 +575,7 @@ class CatalogState(
                 )
                 fetched.etag?.let { newEtags[key] = it }
             } else {
+                notModifiedOnly = false
                 page = fetched.data
                     ?: LikesPage(emptyList(), LIKES_PAGE_SIZE, offset, 0, null, false, null)
                 val etag = fetched.etag
@@ -503,7 +589,11 @@ class CatalogState(
             if (next <= offset) break
             offset = next
         }
-        return result to newEtags
+        return LikesFetch(
+            likes = if (notModifiedOnly) previousLikes else result,
+            etags = newEtags,
+            notModifiedOnly = notModifiedOnly
+        )
     }
 
     /**
@@ -562,9 +652,10 @@ class CatalogState(
         requestEtags: Map<String, String>,
         newEtags: MutableMap<String, String>,
         previousTracks: List<Track>
-    ): List<Track> {
+    ): Pair<List<Track>, Boolean> {
         val result = ArrayList<Track>()
         val seen = HashSet<String>()
+        var notModifiedOnly = true
         var offset = 0
         while (true) {
             val key = tracksEtagKey(offset)
@@ -590,6 +681,7 @@ class CatalogState(
                 )
                 fetched.etag?.let { newEtags[key] = it }
             } else {
+                notModifiedOnly = false
                 page = fetched.data
                     ?: TracksPage(emptyList(), TRACKS_PAGE_SIZE, offset, 0, null, false)
                 val etag = fetched.etag
@@ -603,7 +695,7 @@ class CatalogState(
             if (next <= offset) break
             offset = next
         }
-        return result
+        return (if (notModifiedOnly) previousTracks else result) to notModifiedOnly
     }
 
     private fun fetchAllListTrackIds(
@@ -612,9 +704,10 @@ class CatalogState(
         requestEtags: Map<String, String>,
         newEtags: MutableMap<String, String>,
         previousTracks: List<Track>
-    ): List<String> {
+    ): Pair<List<String>, Boolean> {
         val result = ArrayList<String>()
         val seen = HashSet<String>()
+        var notModifiedOnly = true
         var offset = 0
         while (true) {
             val key = listItemsEtagKey(listId, offset)
@@ -643,6 +736,7 @@ class CatalogState(
                 )
                 fetched.etag?.let { newEtags[key] = it }
             } else {
+                notModifiedOnly = false
                 page = fetched.data
                     ?: ListItemsPage(emptyList(), LIST_ITEMS_PAGE_SIZE, offset, 0, null, false)
                 val etag = fetched.etag
@@ -656,7 +750,7 @@ class CatalogState(
             if (next <= offset) break
             offset = next
         }
-        return result
+        return (if (notModifiedOnly) previousTracks.map { it.id } else result) to notModifiedOnly
     }
 
     fun listById(id: Int): CatalogList? = lists.firstOrNull { it.id == id }
@@ -810,10 +904,55 @@ class CatalogState(
         val snapshot = CatalogSnapshot(tracks, lists, likesCapability, likedTracks, etags.toMap())
         CatalogMemoryCache.put(config, snapshot, memoryScope)
         if (diskCache != null) {
-            diskCache.save(snapshot, diagnostics)
+            if (asyncDiskWrites) {
+                scheduleDiskSave(snapshot, diagnostics)
+            } else {
+                diskCache.save(snapshot, diagnostics)
+            }
             diskSaved = true
         }
         hasCachedData = hasCachedData || tracks.isNotEmpty() || lists.isNotEmpty() || likedTracks.isNotEmpty()
+    }
+
+    private fun scheduleDiskSave(snapshot: CatalogSnapshot, diagnostics: LibraryDiagnostics?) {
+        val shouldStart = synchronized(diskSaveLock) {
+            pendingDiskSnapshot = snapshot
+            pendingDiskDiagnostics = diagnostics
+            pendingDiskVersion++
+            if (diskSaveRunning) {
+                false
+            } else {
+                diskSaveRunning = true
+                true
+            }
+        }
+        if (!shouldStart) return
+        fetchScope.launch {
+            while (true) {
+                var version = 0
+                var pending: CatalogSnapshot? = null
+                var pendingDiag: LibraryDiagnostics? = null
+                synchronized(diskSaveLock) {
+                    if (pendingDiskVersion <= writtenDiskVersion) {
+                        diskSaveRunning = false
+                        return@launch
+                    }
+                    version = pendingDiskVersion
+                    pending = pendingDiskSnapshot
+                    pendingDiag = pendingDiskDiagnostics
+                }
+                val snap = pending ?: break
+                runCatching { diskCache?.save(snap, pendingDiag) }
+                synchronized(diskSaveLock) {
+                    writtenDiskVersion = version
+                    if (pendingDiskVersion <= writtenDiskVersion) {
+                        diskSaveRunning = false
+                        return@launch
+                    }
+                }
+            }
+            synchronized(diskSaveLock) { diskSaveRunning = false }
+        }
     }
 
     private companion object {
