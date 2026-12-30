@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -95,6 +96,7 @@ fun MobileLibraryScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     var section by remember { mutableStateOf(MobileLibrarySection.MUSIC) }
     var query by remember { mutableStateOf("") }
+    val listState = remember(section) { LazyListState() }
 
     val sections = visibleMobileLibrarySections(catalog.likesSupported)
 
@@ -180,6 +182,17 @@ fun MobileLibraryScreen(
                     )
                 }
             }
+        }
+
+        if (catalog.offlineNotice) {
+            Text(
+                text = "Sin conexión · mostrando lo guardado",
+                color = MobileTextSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+            )
         }
 
         if (catalog.loaded && catalog.tracks.isNotEmpty()) {
@@ -280,6 +293,7 @@ fun MobileLibraryScreen(
                         EmptyLibraryMessage("No se encontraron temas en tu biblioteca.")
                     } else {
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 16.dp)
                         ) {
@@ -317,6 +331,7 @@ fun MobileLibraryScreen(
                         EmptyLibraryMessage("No se encontraron playlists.")
                     } else {
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 16.dp)
                         ) {
@@ -337,6 +352,7 @@ fun MobileLibraryScreen(
                         title = "álbumes",
                         collections = filteredAlbums,
                         kind = HomeRowKind.ALBUMS,
+                        listState = listState,
                         onOpenCollection = onOpenCollection
                     )
                 }
@@ -347,6 +363,7 @@ fun MobileLibraryScreen(
                         title = "artistas",
                         collections = filteredArtists,
                         kind = HomeRowKind.ARTISTS,
+                        listState = listState,
                         onOpenCollection = onOpenCollection
                     )
                 }
@@ -413,6 +430,7 @@ fun MobileLibraryScreen(
 
                             else -> {
                                 LazyColumn(
+                                    state = listState,
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(bottom = 16.dp)
                                 ) {
@@ -510,6 +528,7 @@ private fun MobileCollectionList(
     title: String,
     collections: List<CatalogCollection>,
     kind: HomeRowKind,
+    listState: LazyListState,
     onOpenCollection: (CollectionDetail) -> Unit
 ) {
     if (collections.isEmpty()) {
@@ -517,6 +536,7 @@ private fun MobileCollectionList(
         return
     }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp)
     ) {

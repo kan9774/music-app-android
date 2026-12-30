@@ -39,16 +39,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.widget.Toast
+import com.kan9774.musicapp.catalog.CatalogCacheIdentity
+import com.kan9774.musicapp.catalog.CatalogDiskStore
 import com.kan9774.musicapp.catalog.CatalogList
 import com.kan9774.musicapp.catalog.CatalogMemoryCache
+import com.kan9774.musicapp.catalog.LibraryProfile
 import com.kan9774.musicapp.ui.HomeRowKind
 import com.kan9774.musicapp.api.AccessClient
+import com.kan9774.musicapp.api.AccessErrorKind
+import com.kan9774.musicapp.api.AccessException
 import com.kan9774.musicapp.api.ApiUrls
 import com.kan9774.musicapp.api.ConnectionConfig
 import com.kan9774.musicapp.api.Track
 import com.kan9774.musicapp.catalog.CatalogState
 import com.kan9774.musicapp.data.AppSettingsStore
 import com.kan9774.musicapp.data.ConnectionStore
+import com.kan9774.musicapp.data.LibraryCacheBindingStore
 import com.kan9774.musicapp.data.PendingAccessStore
 import com.kan9774.musicapp.playback.PlaybackSession
 import com.kan9774.musicapp.playback.PlaybackUiState
@@ -94,15 +100,39 @@ fun MobileMusicAppRoot(
     onInviteConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var connection by remember { mutableStateOf(ConnectionStore.load(context)) }
+    val initialConnection = remember { ConnectionStore.load(context) }
+    val initialBinding = remember {
+        initialConnection?.let { LibraryCacheBindingStore.load(context, it) }
+    }
+    var connection by remember { mutableStateOf(initialConnection) }
     var editingConnection by remember { mutableStateOf(false) }
     var addingDevice by remember { mutableStateOf(false) }
     var accessLink by remember { mutableStateOf<String?>(null) }
     var pendingResume by remember { mutableStateOf(PendingAccessStore.load(context)) }
-    var profileName by remember(connection) { mutableStateOf<String?>(null) }
+    var profileIdentity by remember { mutableStateOf(initialBinding) }
+    var profileName by remember {
+        mutableStateOf(initialBinding?.name?.takeIf { it.isNotBlank() })
+    }
     var accent by remember { mutableStateOf(AppSettingsStore.loadAccent(context)) }
 
-    val catalog = remember(connection) { connection?.let { CatalogState(it) } }
+    fun diskStoreFor(config: ConnectionConfig, profile: LibraryProfile): CatalogDiskStore =
+        CatalogDiskStore(
+            context.applicationContext,
+            CatalogCacheIdentity(host = config.host, port = config.port, profile = profile)
+        )
+
+    val catalog = remember(connection, profileIdentity) {
+        val current = connection
+        if (current == null) {
+            null
+        } else {
+            val profile = profileIdentity
+            CatalogState(
+                config = current,
+                diskCache = profile?.let { diskStoreFor(current, it) }
+            )
+        }
+    }
 
     DisposableEffect(playback) {
         playback.connect()
@@ -119,30 +149,88 @@ fun MobileMusicAppRoot(
 
     LaunchedEffect(connection) {
         val current = connection
-        if (current != null) {
-            profileName = withContext(Dispatchers.IO) {
-                runCatching { AccessClient().fetchProfileMe(current).profileName }.getOrNull()
-            }
-        } else {
+        if (current == null) {
+            profileIdentity = null
             profileName = null
+            return@LaunchedEffect
+        }
+        try {
+            val me = withContext(Dispatchers.IO) {
+                AccessClient().fetchProfileMe(current)
+            }
+            val fetched = LibraryProfile(id = me.profileId, name = me.profileName)
+            val previous = profileIdentity
+            if (previous != null && previous.key != fetched.key) {
+                diskStoreFor(current, previous).clear()
+                CatalogMemoryCache.clear()
+            }
+            LibraryCacheBindingStore.save(context, current, fetched)
+            if (previous == null || previous.key != fetched.key) {
+                profileIdentity = fetched
+            }
+            profileName = fetched.name.takeIf { it.isNotBlank() }
+        } catch (e: AccessException) {
+            if (e.kind == AccessErrorKind.UNAUTHORIZED ||
+                e.httpCode == 401 ||
+                e.httpCode == 403
+            ) {
+                val previous = profileIdentity
+                if (previous != null) {
+                    diskStoreFor(current, previous).clear()
+                } else {
+                    CatalogDiskStore.clearServer(context, current.host, current.port)
+                }
+                LibraryCacheBindingStore.clear(context, current)
+                CatalogMemoryCache.clear()
+                catalog?.revokeAccess()
+                profileName = null
+            }
+        } catch (_: Throwable) {
+            // Sin red: se conserva la copia guardada y el aviso discreto.
         }
     }
 
-    LaunchedEffect(connection, editingConnection, addingDevice, accessLink, pendingResume) {
+    LaunchedEffect(
+        connection,
+        catalog,
+        editingConnection,
+        addingDevice,
+        accessLink,
+        pendingResume
+    ) {
         val current = connection
         val cat = catalog
         val showAccess = addingDevice || accessLink != null || pendingResume != null
         if (current != null && !editingConnection && !showAccess && cat != null) {
-            if (!cat.loaded) launch { cat.refresh() }
+            // La copia en disco ya se muestra al instante; se actualiza por detrás.
+            launch { cat.refresh() }
             launch { cat.refreshLikes() }
+        }
+    }
+
+    LaunchedEffect(catalog?.accessRevoked, connection) {
+        val current = connection
+        if (catalog?.accessRevoked == true && current != null) {
+            LibraryCacheBindingStore.clear(context, current)
+            profileName = null
         }
     }
 
     fun replaceConnection(config: ConnectionConfig, newProfileName: String) {
         val previous = connection
-        if (previous != null &&
-            (previous != config || (profileName != null && profileName != newProfileName))
-        ) {
+        val previousProfile = profileIdentity ?: previous?.let {
+            LibraryCacheBindingStore.load(context, it)
+        }
+        val profileChanged = profileName != null &&
+            newProfileName.isNotBlank() &&
+            profileName != newProfileName
+        if (previous != null && (previous != config || profileChanged)) {
+            if (previousProfile != null) {
+                diskStoreFor(previous, previousProfile).clear()
+            } else {
+                CatalogDiskStore.clearServer(context, previous.host, previous.port)
+            }
+            LibraryCacheBindingStore.clear(context, previous)
             playback.clearPlayback()
             CatalogMemoryCache.clear()
         }
@@ -152,7 +240,14 @@ fun MobileMusicAppRoot(
         addingDevice = false
         accessLink = null
         pendingResume = null
-        profileName = newProfileName.takeIf { it.isNotBlank() }
+        if (previous != config) {
+            val binding = LibraryCacheBindingStore.load(context, config)
+            profileIdentity = binding
+            profileName = binding?.name?.takeIf { it.isNotBlank() }
+                ?: newProfileName.takeIf { it.isNotBlank() }
+        } else {
+            profileName = newProfileName.takeIf { it.isNotBlank() } ?: profileName
+        }
     }
 
     CompositionLocalProvider(

@@ -37,10 +37,42 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
+/** Límite y limpieza LRU sencilla de las portadas guardadas en disco. */
+object CoverDiskCache {
+    const val MAX_BYTES = 50L * 1024L * 1024L
+
+    @Synchronized
+    fun put(file: File, bytes: ByteArray) {
+        file.parentFile?.mkdirs()
+        file.writeBytes(bytes)
+        file.setLastModified(System.currentTimeMillis())
+        prune(file.parentFile)
+    }
+
+    @Synchronized
+    fun touch(file: File) {
+        runCatching { file.setLastModified(System.currentTimeMillis()) }
+    }
+
+    @Synchronized
+    fun prune(dir: File?, maxBytes: Long = MAX_BYTES) {
+        if (dir == null || !dir.isDirectory || maxBytes < 0L) return
+        val files = dir.listFiles()?.filter { it.isFile } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= maxBytes) return
+        files.sortedBy { it.lastModified() }.forEach { file ->
+            if (total > maxBytes) {
+                val size = file.length()
+                if (file.delete()) total -= size
+            }
+        }
+    }
+}
+
 /**
  * Carga portadas por ID desde /api/v1/tracks/{id}/cover con Authorization en
- * cabecera. Cachea en memoria y en disco; si no hay portada devuelve null y la
- * UI muestra el reemplazo.
+ * cabecera. Cachea en memoria y en disco (máximo 50 MB); si no hay portada
+ * devuelve null y la UI muestra el reemplazo.
  */
 object CoverRepository {
     private val memory = LruCache<String, ImageBitmap>(120)
@@ -77,6 +109,7 @@ object CoverRepository {
             }.getOrNull()
             if (cached != null) {
                 memory.put(cacheKey, cached)
+                CoverDiskCache.touch(file)
                 return@withContext cached
             }
             runCatching { file.delete() }
@@ -104,10 +137,7 @@ object CoverRepository {
                 ?: return@withContext null
             val image = bitmap.asImageBitmap()
             memory.put(cacheKey, image)
-            runCatching {
-                file.parentFile?.mkdirs()
-                file.writeBytes(bytes)
-            }
+            runCatching { CoverDiskCache.put(file, bytes) }
             image
         } catch (_: Exception) {
             null

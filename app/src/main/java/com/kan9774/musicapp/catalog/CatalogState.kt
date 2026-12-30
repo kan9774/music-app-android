@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kan9774.musicapp.api.ApiFailure
+import com.kan9774.musicapp.api.ApiFailureKind
 import com.kan9774.musicapp.api.ApiTimingRecorder
 import com.kan9774.musicapp.api.ApiTimingSnapshot
 import com.kan9774.musicapp.api.ConnectionConfig
@@ -28,7 +29,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Tiempo máximo que Inicio espera por la carga inicial antes de ofrecer "Reintentar". */
 const val CATALOG_LOAD_TIMEOUT_MILLIS = 15_000L
 
-internal data class CatalogSnapshot(
+data class CatalogSnapshot(
     val tracks: List<Track>,
     val lists: List<CatalogList>,
     val likesCapability: Boolean? = null,
@@ -41,32 +42,39 @@ internal data class CatalogSnapshot(
  * datos ya cargados sin volver a pedir todo al servidor.
  */
 internal object CatalogMemoryCache {
-    private var cachedConfig: ConnectionConfig? = null
+    private var cachedKey: String? = null
     private var cachedSnapshot: CatalogSnapshot? = null
     private var cachedDiagnostics: LibraryDiagnostics? = null
 
-    @Synchronized
-    fun get(config: ConnectionConfig): CatalogSnapshot? =
-        if (cachedConfig == config) cachedSnapshot else null
+    private fun key(config: ConnectionConfig, scopeKey: String?): String =
+        "${config.baseUrl}|${config.token}|${scopeKey.orEmpty()}"
 
     @Synchronized
-    fun put(config: ConnectionConfig, snapshot: CatalogSnapshot) {
-        cachedConfig = config
+    fun get(config: ConnectionConfig, scopeKey: String? = null): CatalogSnapshot? =
+        if (cachedKey == key(config, scopeKey)) cachedSnapshot else null
+
+    @Synchronized
+    fun put(config: ConnectionConfig, snapshot: CatalogSnapshot, scopeKey: String? = null) {
+        cachedKey = key(config, scopeKey)
         cachedSnapshot = snapshot
     }
 
     @Synchronized
-    fun getDiagnostics(config: ConnectionConfig): LibraryDiagnostics? =
-        if (cachedConfig == config) cachedDiagnostics else null
+    fun getDiagnostics(config: ConnectionConfig, scopeKey: String? = null): LibraryDiagnostics? =
+        if (cachedKey == key(config, scopeKey)) cachedDiagnostics else null
 
     @Synchronized
-    fun putDiagnostics(config: ConnectionConfig, diagnostics: LibraryDiagnostics?) {
-        if (cachedConfig == config) cachedDiagnostics = diagnostics
+    fun putDiagnostics(
+        config: ConnectionConfig,
+        diagnostics: LibraryDiagnostics?,
+        scopeKey: String? = null
+    ) {
+        if (cachedKey == key(config, scopeKey)) cachedDiagnostics = diagnostics
     }
 
     @Synchronized
     fun clear() {
-        cachedConfig = null
+        cachedKey = null
         cachedSnapshot = null
         cachedDiagnostics = null
     }
@@ -81,7 +89,8 @@ class CatalogState(
     private val config: ConnectionConfig,
     private val client: LocalApiClient = LocalApiClient(config),
     private val timeoutMillis: Long = CATALOG_LOAD_TIMEOUT_MILLIS,
-    private val likesWriter: LikesWriter = LikesWriteClient(config)
+    private val likesWriter: LikesWriter = LikesWriteClient(config),
+    private val diskCache: CatalogCache? = null
 ) {
     var tracks by mutableStateOf<List<Track>>(emptyList())
         private set
@@ -113,7 +122,16 @@ class CatalogState(
         private set
     var likesError by mutableStateOf<String?>(null)
         private set
+    /** Aviso discreto cuando se muestra la copia guardada y falló la actualización. */
+    var offlineNotice by mutableStateOf(false)
+        private set
+    /** El servidor rechazó el token/acceso: se borró lo guardado de este perfil. */
+    var accessRevoked by mutableStateOf(false)
+        private set
 
+    private val memoryScope = diskCache?.scopeKey
+    private var hasCachedData = false
+    private var diskSaved = false
     private var inFlight = false
     private var likesInFlight = false
     private var pendingDiagnosticsBase: LibraryDiagnostics? = null
@@ -124,18 +142,72 @@ class CatalogState(
     private val writeClient = ListWriteClient(config)
 
     init {
-        val cached = CatalogMemoryCache.get(config)
+        val cached = CatalogMemoryCache.get(config, memoryScope)
         if (cached != null) {
             tracks = cached.tracks
             lists = cached.lists
             likesCapability = cached.likesCapability
             likedTracks = cached.likedTracks
             likedIds = cached.likedTracks.mapTo(HashSet()) { it.id }
-            likesLoaded = cached.likedTracks.isNotEmpty()
+            likesLoaded = cached.likedTracks.isNotEmpty() || cached.likesCapability == true
             loaded = true
             loading = false
-            diagnostics = CatalogMemoryCache.getDiagnostics(config)
+            hasCachedData = true
+            diskSaved = diskCache == null
+            diagnostics = CatalogMemoryCache.getDiagnostics(config, memoryScope)
+        } else {
+            val disk = runCatching { diskCache?.load() }.getOrNull()
+            if (disk != null) {
+                val snapshot = disk.snapshot
+                tracks = snapshot.tracks
+                lists = snapshot.lists
+                likesCapability = snapshot.likesCapability
+                likedTracks = snapshot.likedTracks
+                likedIds = snapshot.likedTracks.mapTo(HashSet()) { it.id }
+                likesLoaded = snapshot.likedTracks.isNotEmpty() || snapshot.likesCapability == true
+                loaded = true
+                loading = false
+                hasCachedData = true
+                diskSaved = true
+                val savedDiagnostics = disk.diagnostics
+                diagnostics = savedDiagnostics?.copy(fromDiskMs = disk.loadMs)
+                    ?: LibraryDiagnostics.fromDiskCache(
+                        trackCount = snapshot.tracks.size,
+                        fromDiskMs = disk.loadMs,
+                        timestampMillis = disk.savedAtMillis
+                    )
+            }
         }
+    }
+
+    /** Borra el acceso guardado (caché y estado) cuando el servidor revocó el token. */
+    fun revokeAccess() {
+        clearForRevokedAccess()
+    }
+
+    private fun clearForRevokedAccess() {
+        tracks = emptyList()
+        lists = emptyList()
+        likedTracks = emptyList()
+        likedIds = emptySet()
+        likesCapability = null
+        likesLoaded = false
+        loaded = false
+        hasCachedData = false
+        diskSaved = false
+        offlineNotice = false
+        diagnostics = null
+        error = REVOKED_ERROR
+        accessRevoked = true
+        CatalogMemoryCache.clear()
+        runCatching { diskCache?.clear() }
+    }
+
+    private fun isAccessRevoked(error: Throwable): Boolean {
+        if (error !is ApiFailure) return false
+        return error.kind == ApiFailureKind.INVALID_TOKEN ||
+            error.httpCode == 401 ||
+            error.httpCode == 403
     }
 
     suspend fun refresh() {
@@ -153,7 +225,6 @@ class CatalogState(
                 val snapshot = fetchCatalog(timing)
                 val parsedAtNanos = System.nanoTime()
                 ensureActive()
-                CatalogMemoryCache.put(config, snapshot)
                 Result.success(
                     CatalogFetch(
                         snapshot = snapshot,
@@ -173,13 +244,19 @@ class CatalogState(
             if (result == null) {
                 deferred.cancel()
                 error = "La carga tardó más de 15 segundos. Verificá la conexión con la PC."
+                if (hasCachedData) offlineNotice = true
                 return
             }
             result.fold(
                 onSuccess = { fetch ->
                     val snapshot = fetch.snapshot
-                    tracks = snapshot.tracks
-                    lists = snapshot.lists
+                    val tracksChanged = snapshot.tracks != tracks
+                    val listsChanged = snapshot.lists != lists
+                    val capabilityChanged = snapshot.likesCapability != null &&
+                        snapshot.likesCapability != likesCapability
+                    val changed = tracksChanged || listsChanged || capabilityChanged
+                    if (tracksChanged) tracks = snapshot.tracks
+                    if (listsChanged) lists = snapshot.lists
                     if (snapshot.likesCapability != null) {
                         likesCapability = snapshot.likesCapability
                         if (snapshot.likesCapability != true) {
@@ -189,7 +266,10 @@ class CatalogState(
                     }
                     loaded = true
                     error = null
-                    persistSnapshot()
+                    offlineNotice = false
+                    accessRevoked = false
+                    hasCachedData = hasCachedData || tracks.isNotEmpty() || lists.isNotEmpty()
+                    if (changed || !diskSaved) persistSnapshot()
                     val base = LibraryDiagnostics(
                         serverResponseMs = fetch.timing.serverResponseMs,
                         downloadMs = fetch.timing.downloadMs,
@@ -200,17 +280,24 @@ class CatalogState(
                         requestCount = fetch.timing.requestCount,
                         notModifiedCount = fetch.timing.notModifiedCount,
                         fullDownloadCount = fetch.timing.fullDownloadCount,
-                        timestampMillis = System.currentTimeMillis()
+                        timestampMillis = System.currentTimeMillis(),
+                        fromDiskMs = diagnostics?.fromDiskMs
                     )
                     pendingDiagnosticsBase = base
                     pendingVisibleStartNanos = fetch.parsedAtNanos
                     diagnostics = base
-                    CatalogMemoryCache.putDiagnostics(config, base)
+                    CatalogMemoryCache.putDiagnostics(config, base, memoryScope)
                 },
                 onFailure = { e ->
                     error = when (e) {
                         is ApiFailure -> e.message ?: DEFAULT_ERROR
                         else -> DEFAULT_ERROR
+                    }
+                    if (isAccessRevoked(e)) {
+                        clearForRevokedAccess()
+                        error = e.message ?: REVOKED_ERROR
+                    } else if (hasCachedData) {
+                        offlineNotice = true
                     }
                 }
             )
@@ -230,7 +317,7 @@ class CatalogState(
             .coerceAtLeast(0L)
         val updated = base.copy(buildListMs = buildMs)
         diagnostics = updated
-        CatalogMemoryCache.putDiagnostics(config, updated)
+        CatalogMemoryCache.putDiagnostics(config, updated, memoryScope)
     }
 
     private data class CatalogFetch(
@@ -274,27 +361,41 @@ class CatalogState(
         try {
             if (likesCapability == null) {
                 val info = withContext(Dispatchers.IO) { client.fetchInfo() }
+                val changedCapability = info.likesCapability != likesCapability
                 likesCapability = info.likesCapability
+                if (changedCapability || !diskSaved) persistSnapshot()
             }
             if (likesCapability != true) {
                 likesLoaded = true
                 return
             }
             val result = withContext(Dispatchers.IO) { fetchAllLikes() }
-            likedTracks = result
-            likedIds = result.mapTo(HashSet()) { it.id }
+            val changed = result != likedTracks
+            if (changed) {
+                likedTracks = result
+                likedIds = result.mapTo(HashSet()) { it.id }
+            }
             likesLoaded = true
             likesError = null
+            offlineNotice = false
+            hasCachedData = hasCachedData || result.isNotEmpty()
+            if (changed || !diskSaved) persistSnapshot()
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiFailure) {
-            likesError = e.message ?: DEFAULT_LIKES_ERROR
+            if (isAccessRevoked(e)) {
+                clearForRevokedAccess()
+                error = e.message ?: REVOKED_ERROR
+            } else {
+                likesError = e.message ?: DEFAULT_LIKES_ERROR
+                if (hasCachedData) offlineNotice = true
+            }
         } catch (_: Throwable) {
             likesError = DEFAULT_LIKES_ERROR
+            if (hasCachedData) offlineNotice = true
         } finally {
             likesInFlight = false
             likesLoading = false
-            persistSnapshot()
         }
     }
 
@@ -552,10 +653,14 @@ class CatalogState(
     }
 
     private fun persistSnapshot() {
-        CatalogMemoryCache.put(
-            config,
-            CatalogSnapshot(tracks, lists, likesCapability, likedTracks)
-        )
+        if (accessRevoked) return
+        val snapshot = CatalogSnapshot(tracks, lists, likesCapability, likedTracks)
+        CatalogMemoryCache.put(config, snapshot, memoryScope)
+        if (diskCache != null) {
+            diskCache.save(snapshot, diagnostics)
+            diskSaved = true
+        }
+        hasCachedData = hasCachedData || tracks.isNotEmpty() || lists.isNotEmpty() || likedTracks.isNotEmpty()
     }
 
     private companion object {
@@ -565,5 +670,6 @@ class CatalogState(
         const val DEFAULT_ERROR = "No se pudo cargar la biblioteca. Verificá la conexión con la PC."
         const val DEFAULT_LIKES_ERROR = "No se pudieron cargar tus me gusta. Verificá la conexión con la PC."
         const val DEFAULT_LIKE_ERROR = "No se pudo actualizar me gusta. Intentá de nuevo."
+        const val REVOKED_ERROR = "El acceso ya no es válido. Vinculá este dispositivo de nuevo."
     }
 }

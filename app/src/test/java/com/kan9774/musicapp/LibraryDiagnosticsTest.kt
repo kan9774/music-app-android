@@ -45,6 +45,14 @@ class LibraryDiagnosticsTest {
     }
 
     @Test
+    fun incluyeElTiempoMostradoDesdeDisco() {
+        val lines = LibraryDiagnosticsFormat.detailLines(sample().copy(fromDiskMs = 18L))
+        assertTrue(lines.any { it.contains("Mostrado desde disco (ms): 18 ms") })
+        val pending = LibraryDiagnosticsFormat.detailLines(sample().copy(fromDiskMs = null))
+        assertTrue(pending.any { it.contains("Mostrado desde disco (ms): —") })
+    }
+
+    @Test
     fun sinDiagnosticoMuestraMensajeYNoRompeLaCopia() {
         val lines = LibraryDiagnosticsFormat.detailLines(null)
         assertTrue(lines.single().contains("Todavía no hay datos"))
